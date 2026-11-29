@@ -316,3 +316,49 @@ test("cleaning stations: cleaner wrasse dance over a few big coral heads, and pi
   for (let k = 0; k < 4; k++) { assert.match(cleanerLine("came", "Nyo", "brain coral", "two", k), /Nyo/); assert.match(cleanerLine("clean", "Nyo", "table coral", "two", k), /table coral/); }
   assert.match(cleanerLine("left", "Nyo", "brain coral"), /dart back to their brain coral/);
 });
+
+test("river fish leap upstream on the shared clock, out of the water and back in, leaving rings", async () => {
+  const { riverFishHomes, leapAt, ringsAt, leapTimes, leapHere, leapLine, RIVER_FISH } = await import("../web/js/fishlife.js");
+  // A river running east (downstream +x), its surface at 12 m, everywhere round (50.9, 6.9).
+  const lat = 50.9, lon = 6.9;
+  const at = (c) => ({ p: { x: (c.lon - lon) * 111320 * Math.cos((lat * Math.PI) / 180), z: -(c.lat - lat) * 111320 }, top: 12, flow: { x: 1, z: 0 }, river: "Rhine" });
+  assert.equal(riverFishHomes(lat, lon, () => null).length, 0, "none out of a river");
+  const homes = riverFishHomes(lat, lon, at);
+  assert.ok(homes.length > 5 && homes.length <= RIVER_FISH.max, `${homes.length}`);
+  assert.deepEqual(riverFishHomes(lat, lon, at).map((h) => h.key), homes.map((h) => h.key), "the same fish for everyone");
+  const names = new Set(homes.map((h) => h.name));
+  assert.ok([...names].every((n) => ["little trout", "little chub", "little barbel"].includes(n)), [...names].join());
+  assert.ok(riverFishHomes(-3, -60, (c) => ({ ...at(c), river: "Amazon" })).every((h) => ["little tigerfish", "little arowana", "little silver barb"].includes(h.name)), "tropical fish in the tropics");
+  for (const h of homes) {
+    // It faces upstream (-x: yaw near +pi/2, forward = (-sin, -cos)), give or take a little.
+    assert.ok(-Math.sin(h.yaw) < -0.8, `${h.yaw}`);
+    assert.ok(h.size >= RIVER_FISH.size[0] && h.size <= RIVER_FISH.size[1]);
+    const { start, next } = leapTimes(h, 1e6);
+    assert.ok(start <= 1e6 && next > 1e6 && Math.abs(next - start - h.period) < 1e-6);
+    assert.equal(leapAt(h, start - 0.01), null, "under the water between leaps");
+    let peak = -Infinity, prev = null;
+    for (let k = 0; k <= 20; k++) {
+      const f = leapAt(h, start + (k / 20) * h.air * 0.999);
+      assert.ok(f, `out at ${k}`);
+      peak = Math.max(peak, f.y);
+      if (prev) assert.ok(Math.hypot(f.x - prev.x, f.z - prev.z) < h.len / 10, "no jumps");
+      if (prev) assert.ok(f.x < prev.x, "upstream");
+      prev = f;
+    }
+    assert.ok(leapAt(h, start + 0.01).y < h.top && leapAt(h, start + h.air * 0.99).y < h.top, "comes up from and goes back under the surface");
+    assert.ok(peak > h.top + h.size * 0.3, "clear of the water");
+    assert.ok(leapAt(h, start + 0.1).pitch < 0 && leapAt(h, start + h.air - 0.1).pitch > 0, "nose up going out, down going in");
+    assert.equal(leapAt(h, start + h.air + 0.01), null, "back in");
+    assert.equal(ringsAt(h, start + 0.5).length, 1, "a ring where it came out");
+    assert.equal(ringsAt(h, start + h.air + 0.5).length, 2, "and one where it went in");
+    assert.equal(ringsAt(h, start + h.air + RIVER_FISH.ring + 0.1).length, 0, "they fade");
+  }
+  // A leap just for you: once, where you are, never again.
+  const mine = leapHere(homes[0], 5, 6, 13, 500);
+  assert.ok(leapAt(mine, 500.5) && Math.hypot(leapAt(mine, 500.5).x - 5, leapAt(mine, 500.5).z - 6) < mine.len);
+  assert.equal(leapAt(mine, 499.9), null);
+  assert.equal(leapAt(mine, 500 + 37), null);
+  assert.equal(leapAt(mine, 500 + 1e5), null, "only the once");
+  assert.match(leapLine("little trout", "Rhine"), /little trout.*Rhine/);
+  assert.match(leapLine("little trout", null, 0, true, "Nyo"), /keep still by the river.*splash Nyo/);
+});

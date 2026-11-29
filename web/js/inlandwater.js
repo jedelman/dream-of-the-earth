@@ -269,5 +269,22 @@ export function buildInland(frame, terrain) {
     }
     return best;
   }
-  return { group, wadingAt, wet, nearWet, lakeAt, rideFrom, riverOnFrom, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
+  /**
+   * The river at (x, z), within margin metres of its water, for its fish (11-29): { name, rank, width, top (its surface
+   * there, as the ribbon draws it), cx, cz (the nearest point on its middle line), nx, nz (its left, going downstream), across (metres from the middle, +
+   * to the left going downstream), flow ({ x, z } downstream, or null) } or null.
+   */
+  function riverNear(x, z, margin = 0) {
+    const s = segAt(x, z, margin);
+    if (!s) return null;
+    const [a, b] = s.pts, dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+    const u = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / L));
+    const cx = a[0] + dx * u, cz = a[1] + dz * u, nx = -uz, nz = ux, half = s.r.width / 2;
+    const across = (x - cx) * nx + (z - cz) * nz, f = Math.max(0, Math.min(1, (across / half + 1) / 2));
+    // The ribbon's height: its edges' (never under 1 m), across and along, plus the lift its shader adds.
+    const edge = (p, side) => Math.max(1, terrain.heightAt(p[0] + nx * half * side, p[1] + nz * half * side));
+    const at = (p) => edge(p, -1) + (edge(p, 1) - edge(p, -1)) * f;
+    return { name: s.r.name, rank: s.r.rank, width: s.r.width, top: at(a) + (at(b) - at(a)) * u + 1.2, cx, cz, nx, nz, across, flow: s.r.flows ? { x: ux, z: uz } : null };
+  }
+  return { group, wadingAt, wet, nearWet, lakeAt, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
 }

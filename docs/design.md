@@ -657,7 +657,27 @@ nothing under the surface but the seabed. (`fishlife.js`, pure and tested; `fish
   shelf): 6 stations among 133 corals, the station line, the cleaners coming out and picking, clean after 8 s, the rest;
   no page errors. `__dream.cleaners()` gives the stations near you, with how the cleaning is going and where the
   cleaners are on screen, for checks.
-- **Next, maybe:** fish in the bigger rivers; reef fish that follow you a few metres off their coral and dart back.
+- **River fish (built 11-29, overnight; `riverFishHomes`, `leapAt`, `ringsAt`, `leapHere` in `fishlife.js`; `riverNear`
+  in `inlandwater.js`).** This section's own "Next, maybe" ("fish in the bigger rivers"). A river is a ribbon laid on the
+  land, with no depth to dive, so its fish are what you'd see of them from the bank: now and then one leaps clear of the
+  water, upstream into the current (give or take a little), and falls back in, nose first, leaving a ring where it came
+  out and one where it went in, with a splash. Homes sit on the global cell grid (60 m) wherever a cell falls well inside
+  a river's water, clear of its banks, not in a lake or where the river meets the sea, so a wide river has many (16 to
+  18 within 320 m on the Rhine at Cologne) and a narrow one few: the bigger the river, the more fish. Each leaps on the
+  shared clock every 9 to 22 s, for 1.1 s, so everyone by the river sees the same fish leap at the same moment.
+  Dream-sized like the shoals (1.6 to 2.4 m), they catch the light at the top of the arc. Who they are goes by the same
+  crude warmth from latitude: **little trout, chub and barbel** in the middle latitudes, **little salmon, grayling and
+  char** beyond 52°, **little tigerfish, arowana and silver barbs** within 28°. The log says now and then (within 90 m,
+  at most every 40 s) "A little trout leaps in the Rhine." **Keep still** by a river (in it, or within 12 m of its water)
+  for 4 s and one leaps close beside you, a few metres downstream, just inside the water ("A little trout leaps right
+  beside Nyo, silver for a moment, and is gone back into the Rhine."); then that rests 25 s. That leap is this phone's
+  alone, as the reefs reward stillness. Nothing stored or sent; no new data, records, lexicons or scopes. Tests: 1
+  (only in rivers, the same for everyone, by warmth, upstream, out of the water and back in with no jumps, nose up then
+  down, the rings and their fading, the leap just for you happens once). Headless (desktop and Pixel 7) on the Rhine at
+  Cologne (50.94, 6.97, moved onto the river): leaps, splashes and the beside-you line, no page errors.
+  `__dream.riverFish()` gives the fish near you, with their next leap and place on screen, for checks.
+- **Next, maybe:** reef fish that follow you a few metres off their coral and dart back; a salmon run in autumn (more
+  leaps, all upstream) on the bigger cold rivers.
 
 ## Avatars (completely unhinged, 256 triangles)
 - **An avatar is a body graph:** a tree of low-poly primitives (icosphere, cone, box, prism) joined at sockets,

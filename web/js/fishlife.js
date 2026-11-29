@@ -465,3 +465,85 @@ const CLEANER_LINES = {
 };
 /** A cleaning station's news: "seen", "came", "left" or "clean". me: your creature's name; n: how many cleaners, in words. */
 export const cleanerLine = (what, me, coral, n = "two", k = 0) => pickOf(CLEANER_LINES[what](me, coral, n), hash2(k | 0, 7, 109));
+
+// Fish in the rivers (11-29, overnight; the reefs' "Next, maybe": "fish in the bigger rivers"). A river's water is drawn
+// as a ribbon laid on the land, with no depth to dive, so its fish are what you see of them from the bank: now and then
+// one leaps clear of the water, upstream into the current, and falls back in, leaving a ring on each side. Each lives at
+// a home on the global cell grid, inside the ribbon, and leaps on the shared clock, so everyone by the river sees the
+// same fish leap at the same moment. Keep still by the water a while and one leaps close beside you: that's yours alone.
+// cell/radius in metres; chance: of a cell over a river holding a fish; size: dream-sized, like the shoals' (a fish of
+// 2 m by a creature of 5); period: seconds between its leaps; air: seconds out of the water; ring: how long a ring
+// lasts; still: seconds of keeping still before one leaps by you; rest: seconds before another will.
+export const RIVER_FISH = { cell: 60, radius: 320, salt: 881, max: 24, chance: 0.5, size: [1.6, 2.4], period: [9, 22], air: 1.1, ring: 2.6, still: 4, rest: 25, edge: 4 };
+const RIVER_LOOKS = {
+  tropical: [["little tigerfish", [0.12, 0.25, 0.7], [0.0, 0.85, 0.55]], ["little arowana", [0.13, 0.35, 0.72], [0.02, 0.6, 0.5]], ["little silver barb", [0.15, 0.12, 0.78], [0.05, 0.8, 0.55]]],
+  temperate: [["little trout", [0.16, 0.35, 0.5], [0.0, 0.65, 0.6]], ["little chub", [0.58, 0.18, 0.55], [0.04, 0.7, 0.55]], ["little barbel", [0.1, 0.4, 0.45], [0.08, 0.5, 0.75]]],
+  cold: [["little salmon", [0.6, 0.2, 0.62], [0.58, 0.08, 0.92]], ["little grayling", [0.65, 0.15, 0.5], [0.85, 0.35, 0.55]], ["little char", [0.55, 0.3, 0.38], [0.03, 0.8, 0.55]]],
+};
+
+/**
+ * Fish homes in the rivers near a point: [{ key, x, z, top (the river's surface there), yaw (the way it leaps, 0 = -z),
+ * size, len (how far it leaps), height (how high), period, off, seed, name, body, accent, band, river }].
+ * at(cell) -> { p: { x, z }, top, flow ({ x, z } downstream, or null for still water), river (its name) } or null:
+ * only points well inside a river's water.
+ */
+export function riverFishHomes(lat, lon, at) {
+  const out = [];
+  for (const c of cellsAround(lat, lon, RIVER_FISH.radius, RIVER_FISH.cell, RIVER_FISH.salt)) {
+    if (unit(c.h) >= RIVER_FISH.chance) continue;
+    const s = at(c);
+    if (!s) continue;
+    const g = hash2(c.h, 5), band = seaBand(c.lat), set = RIVER_LOOKS[band];
+    const [name, body, accent] = set[Math.floor(unit(g, 3) * set.length)];
+    const size = RIVER_FISH.size[0] + (RIVER_FISH.size[1] - RIVER_FISH.size[0]) * unit(g, 17);
+    // Upstream, into the current, give or take a little; in still water, any way at all.
+    const up = s.flow ? Math.atan2(s.flow.x, s.flow.z) : unit(g, 23) * Math.PI * 2; // yaw 0 faces -z, so facing -flow
+    const yaw = up + (unit(g, 29) - 0.5) * 0.9;
+    const period = RIVER_FISH.period[0] + (RIVER_FISH.period[1] - RIVER_FISH.period[0]) * unit(c.h, 31);
+    out.push({ key: `rfish${c.h}`, x: s.p.x, z: s.p.z, top: s.top, yaw, size, len: size * (1.4 + unit(g, 37)), height: size * (0.9 + 0.5 * unit(g, 41)), period, off: unit(c.h, 43) * period, air: RIVER_FISH.air, seed: unit(c.h, 12), name, body, accent, band, river: s.river ?? null });
+    if (out.length >= RIVER_FISH.max) break;
+  }
+  return out;
+}
+
+/** When a river fish's latest leap began, on clock t (s), and when its next begins. */
+export function leapTimes(h, t) {
+  const k = Math.floor((t + h.off) / h.period), start = k * h.period - h.off;
+  return { start, next: start + h.period };
+}
+
+/**
+ * A river fish at time t: { x, y, z, yaw, pitch, wag, u (0..1 through the leap) } while it's out of the water, else null.
+ * It comes up just short of home, arcs over it and goes back in just past, nose first, its body along the arc.
+ */
+export function leapAt(h, t) {
+  const p = t - leapTimes(h, t).start;
+  if (p < 0 || p >= h.air) return null;
+  const u = p / h.air, fx = -Math.sin(h.yaw), fz = -Math.cos(h.yaw), s = (u - 0.5) * h.len;
+  const rise = h.height * 4 * u * (1 - u) - 0.5; // from under the surface and back under it
+  const pitch = -Math.atan2(h.height * 4 * (1 - 2 * u), h.len); // as the shoals' (+ noses down): up on the way out, down on the way in
+  return { x: h.x + fx * s, y: h.top + rise, z: h.z + fz * s, yaw: h.yaw, pitch, wag: Math.sin(u * Math.PI * 6) * 0.9, u };
+}
+
+/** The rings a river fish has left on the water at time t: [{ x, z, top, age (s) }], where it came out and where it went in. */
+export function ringsAt(h, t) {
+  const { start } = leapTimes(h, t), out = [], fx = -Math.sin(h.yaw), fz = -Math.cos(h.yaw);
+  for (const [s, age] of [[-0.42, t - start], [0.42, t - start - h.air]]) // where the arc meets the surface
+    if (age >= 0 && age < RIVER_FISH.ring) out.push({ x: h.x + fx * s * h.len, z: h.z + fz * s * h.len, top: h.top, age });
+  return out;
+}
+
+/**
+ * A leap just for you: the fish of home h (its look) leaps once at time t0 from a point (x, z, top) in the water, the
+ * way h does (upstream). Returns a home of its own, so leapAt and ringsAt draw it; it leaps only the once.
+ */
+export function leapHere(h, x, z, top, t0) {
+  return { ...h, key: `${h.key}:here`, x, z, top, period: 1e9, off: -t0, here: true };
+}
+
+/** What the log says when a river fish leaps where you can see it (n: how many you've seen; i: a seed). */
+export function leapLine(name, river, i = 0, here = false, me = "you") {
+  const where = river ? `the ${river}` : "the river";
+  if (here) return [`You keep still by ${where}. A ${name} leaps, close enough to splash ${me}, and is gone.`, `A ${name} leaps right beside ${me}, silver for a moment, and is gone back into ${where}.`][i % 2];
+  return [`A ${name} leaps in ${where}.`, `Something flashes in ${where}: a ${name}, leaping upstream.`, `A ${name} jumps clear of ${where} and falls back with a splash.`][i % 3];
+}
