@@ -48,7 +48,9 @@ Anemones sway among the coral, each with two anemonefish that come out to look a
 Here and there a big coral head is a cleaning station, with little cleaner wrasse bobbing over it: keep still
 beside one and they come and pick you over, nose to tail.
 Lakes have fish too: dive into one to meet perch, roach and minnows, cichlids and tilapia in warm lakes, char and
-grayling in cold ones.
+grayling in cold ones. In the rivers, now and then a fish leaps clear of the water, upstream, and falls back with a
+splash and a ring (trout, chub and barbel; salmon, grayling and char in the north; tigerfish and arowana in the
+tropics). Keep still by a river a while and one leaps right beside you.
 
 **Tides and currents:** the sea rises and falls with the real Moon and Sun, and so do the great lakes. Stand still in a
 river and its current carries you downstream. Face downstream in a river and it will carry you, as fast as it is deep, all the way to the sea. Walk into a lake and you swim. Ducks paddle on rivers and lakes, and

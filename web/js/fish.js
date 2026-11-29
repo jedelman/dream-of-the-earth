@@ -2,7 +2,7 @@
 // mesh, swaying in the shader and leaning out of your way). Where they are comes from fishlife.js; what they do about
 // you is decided here, on this phone only: rush through a shoal and it scatters, touch it gently and it swirls round you.
 import * as THREE from "three";
-import { SHOAL, KELP, REEF, CORAL_FORMS, shoalHomes, kelpHomes, coralHomes, fishAt, shoalAt, burstAt, swirlAt, BURST_S, REEF_FISH, ANEMONE, reefFishOf, reefFishAt, hideStep, anemoneHomes, anemoneFishAt, visitAt, ANEMONEFISH, shoalFollowStart, shoalFollowStep, shoalHomeS, shoalHomeAt, CLEANER, cleanerOf, cleanerAt, cleanStep } from "./fishlife.js";
+import { SHOAL, KELP, REEF, CORAL_FORMS, shoalHomes, kelpHomes, coralHomes, fishAt, shoalAt, burstAt, swirlAt, BURST_S, REEF_FISH, ANEMONE, reefFishOf, reefFishAt, hideStep, anemoneHomes, anemoneFishAt, visitAt, ANEMONEFISH, shoalFollowStart, shoalFollowStep, shoalHomeS, shoalHomeAt, CLEANER, cleanerOf, cleanerAt, cleanStep, RIVER_FISH, riverFishHomes, leapAt, ringsAt, leapTimes, leapHere } from "./fishlife.js";
 import { curved } from "./curvature.js";
 
 const REGROW_M = 100;
@@ -236,15 +236,31 @@ function kelpMesh() {
   return { m, ph, hh };
 }
 
+// The rings a leaping river fish leaves: a thin flat ring, drawn additively, its colour faded to black as it spreads.
+function ringMesh(MAX) {
+  const geo = new THREE.RingGeometry(0.86, 1, 28).rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true });
+  curved(mat, "-ripple");
+  const m = new THREE.InstancedMesh(geo, mat, MAX);
+  m.setColorAt(0, new THREE.Color(0, 0, 0));
+  m.count = 0;
+  m.frustumCulled = false;
+  m.renderOrder = 2;
+  return m;
+}
+
 /**
  * terrain: heights. lake(x, z) -> { name, top (its surface), floor (its dream bed) } or null: lake fish live there.
+ * river(x, z, margin) -> { name, width, top, across, flow } or null (inlandwater's riverNear): river fish live there.
  * Returns { group, update(t, clock, me), near, all, touch, counts }.
  */
-export function buildFish(frame, terrain, warmth = () => null, lake = () => null) {
+export function buildFish(frame, terrain, warmth = () => null, lake = () => null, river = () => null) {
   const group = new THREE.Group();
   const F = fishMesh(), K = kelpMesh(), C = Object.fromEntries(CORAL_FORMS.map((f) => [f, coralMesh(f)]));
   const R = fishMesh(MAX_REEF_FISH, "-reeffish"), A = anemoneMesh();
-  group.add(F.m, K.m, R.m, A.m, ...Object.values(C).map((c) => c.m));
+  const W = fishMesh(RIVER_FISH.max + 1, "-riverfish"), Q = ringMesh((RIVER_FISH.max + 1) * 2);
+  group.add(F.m, K.m, R.m, A.m, W.m, Q, ...Object.values(C).map((c) => c.m));
+  let leapers = [], here = null, stillBy = 0, restUntil = -1; const airborne = new Set(); // here: a leap just for you, once you've kept still by a river
   let corals = [], homes = [], anemones = [], stations = []; // homes: coral heads with fish of their own; stations: cleaning stations
   const cleaning = new Map(); // station key -> { come, picked, rest }, this phone only
   const stationSeen = new Set();
@@ -334,6 +350,14 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
     A.m.instanceMatrix.needsUpdate = A.colA.needsUpdate = A.close.needsUpdate = A.ph.needsUpdate = true;
     R.m.count = r;
     R.colA.needsUpdate = R.colB.needsUpdate = true;
+    // River fish: homes well inside a river's water (not a lake's, not where it meets the sea), clear of its banks.
+    leapers = riverFishHomes(ll.lat, ll.lon, (c) => {
+      const p = frame.toLocal(c.lat, c.lon);
+      if (lake(p.x, p.z) || terrain.heightAt(p.x, p.z) <= 1) return null;
+      const r = river(p.x, p.z, 0);
+      if (!r || Math.abs(r.across) > r.width / 2 - RIVER_FISH.edge - RIVER_FISH.size[1] * 1.5) return null;
+      return { p: { x: p.x, z: p.z }, top: r.top, flow: r.flow, river: r.name };
+    });
     centre = { x, z };
   }
   // Where a shoal can swim: the bed's height, or null where there's no water for it (ashore, or out of its own lake).
@@ -359,7 +383,9 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
     /**
      * Each frame. t: this phone's clock (s); clock: the shared clock (s); me: { x, y, z, speed, target (a shoal key a
      * trip is heading to, or null), swimming }. Returns what happened: [{ s, what: "scattered" | "following" | "bubble" |
-     * "tired" | "home" | "lost" | "shore" }] (the last four: a follower swims home).
+     * "tired" | "home" | "lost" | "shore" }] (the last four: a follower swims home), and for river fish { s, what: "leap" |
+     * "splash" (out of the water and back in), x, y, z, here (a leap just for you) } and { s, what: "called" } (you've
+     * kept still by a river long enough: one is about to leap beside you).
      */
     update(t, clock, me) {
       if (!centre || Math.hypot(me.x - centre.x, me.z - centre.z) > REGROW_M) settle(me.x, me.z);
@@ -473,6 +499,50 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
         s.now = { x: mid.x, y: mid.y, z: mid.z, following: !!(st && st.follow) };
       }
       F.m.instanceMatrix.needsUpdate = F.wag.needsUpdate = true;
+      // River fish leap on the shared clock; keep still by a river a while and one leaps close beside you.
+      const by = river(me.x, me.z, 12);
+      stillBy = by && !lake(me.x, me.z) && me.speed < 0.6 ? stillBy + dt : 0;
+      if (here && clock > -here.off + here.air + RIVER_FISH.ring) here = null;
+      if (stillBy >= RIVER_FISH.still && t >= restUntil && !here) {
+        let best = null, bd = 90;
+        for (const h of leapers) { const d = Math.hypot(h.x - me.x, h.z - me.z); if (d < bd && (!by.name || h.river === by.name)) { best = h; bd = d; } }
+        if (best) {
+          // Just inside the water, a few metres downstream of you (or ahead, if you're in it), clear of the bank.
+          const half = by.width / 2, keep = Math.max(0, half - RIVER_FISH.edge - best.len / 2);
+          const across = Math.max(-keep, Math.min(keep, by.across)), fl = by.flow ?? { x: by.nz, z: -by.nx };
+          const px = by.cx + by.nx * across + fl.x * 6, pz = by.cz + by.nz * across + fl.z * 6, r2 = river(px, pz, 0);
+          if (r2) {
+            here = leapHere(best, px, pz, r2.top, clock + 0.4);
+            if (r2.flow) here.yaw = Math.atan2(r2.flow.x, r2.flow.z);
+            restUntil = t + RIVER_FISH.rest;
+            events.push({ s: here, what: "called" });
+          }
+        }
+        stillBy = 0;
+      }
+      let w = 0, g = 0;
+      for (const h of here ? [...leapers, here] : leapers) {
+        const f = leapAt(h, clock), was = airborne.has(h.key);
+        if (f && !was) { airborne.add(h.key); events.push({ s: h, what: "leap", x: f.x, y: h.top, z: f.z, here: !!h.here }); }
+        if (!f && was) { airborne.delete(h.key); const r = ringsAt(h, clock)[1]; if (r) events.push({ s: h, what: "splash", x: r.x, y: h.top, z: r.z, here: !!h.here }); }
+        if (f) {
+          e.set(-f.pitch, f.yaw, 0);
+          q.setFromEuler(e);
+          W.m.setMatrixAt(w, m4.compose(p3.set(f.x, f.y, f.z), q, sc.setScalar(h.size)));
+          W.colA.setXYZ(w, ...col.setHSL(h.body[0], h.body[1], Math.min(0.92, h.body[2] + 0.18 * Math.sin(Math.PI * f.u))).toArray()); // a flash of light off its flank at the top
+          W.colB.setXYZ(w, ...col.setHSL(...h.accent).toArray());
+          W.wag.setX(w++, f.wag);
+        }
+        for (const r of ringsAt(h, clock)) {
+          const u = r.age / RIVER_FISH.ring;
+          Q.setMatrixAt(g, m4.compose(p3.set(r.x, r.top + 0.06, r.z), q.identity(), sc.setScalar((0.5 + 3.4 * Math.sqrt(u)) * h.size * 0.6)));
+          Q.setColorAt(g++, col.setRGB(1, 1, 1).multiplyScalar(0.85 * (1 - u) ** 1.5));
+        }
+      }
+      W.m.count = w;
+      Q.count = g;
+      W.m.instanceMatrix.needsUpdate = W.colA.needsUpdate = W.colB.needsUpdate = W.wag.needsUpdate = Q.instanceMatrix.needsUpdate = true;
+      if (Q.instanceColor) Q.instanceColor.needsUpdate = true;
       return events;
     },
     /** Shoals whose middle is within r of (x, y, z): [{ key, name, x, y, z, size }]. Not the one following you: it's beside
@@ -541,8 +611,17 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
       }
       return out;
     },
+    /** River fish within r of (x, z), for checks: [{ key, name, river, x, z, top, d, next (s to its next leap), up }]. */
+    riverFish(x, z, r, clock) {
+      const out = [];
+      for (const h of here ? [...leapers, here] : leapers) {
+        const d = Math.hypot(h.x - x, h.z - z);
+        if (d < r) out.push({ key: h.key, name: h.name, river: h.river, x: h.x, z: h.z, top: h.top, d: Math.round(d), next: Math.round((leapTimes(h, clock).next - clock) * 10) / 10, up: !!leapAt(h, clock), here: !!h.here });
+      }
+      return out.sort((a, b) => a.d - b.d);
+    },
     /** How hidden a coral head's fish are (0..1), for checks. */
     hiddenAt(key) { return hidden.get(key) ?? 0; },
-    get counts() { return { shoals: shoals.length, lakeShoals: shoals.filter((s) => s.lake).length, fish: F.m.count, kelp: kelp.length, coral: corals.length, reefFish: R.m.count - anemones.length * ANEMONE.fish - stations.reduce((n, h) => n + h.cl.n, 0), anemones: anemones.length, stations: stations.length, cleaning: [...cleaning.values()].filter((s) => s.come > 0).length, hiding: hidden.size, following: followKey }; },
+    get counts() { return { shoals: shoals.length, lakeShoals: shoals.filter((s) => s.lake).length, fish: F.m.count, kelp: kelp.length, coral: corals.length, reefFish: R.m.count - anemones.length * ANEMONE.fish - stations.reduce((n, h) => n + h.cl.n, 0), anemones: anemones.length, stations: stations.length, cleaning: [...cleaning.values()].filter((s) => s.come > 0).length, hiding: hidden.size, following: followKey, riverFish: leapers.length, leaping: W.m.count }; },
   };
 }
