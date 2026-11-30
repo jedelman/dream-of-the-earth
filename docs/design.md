@@ -559,7 +559,29 @@ Jason: "Maybe we could add small creatures? Bunnies and frogs and little birds".
   other ways home). Headless (desktop and Pixel 7) on the Rhine at Cologne (50.94, 6.97, then 320 m to the bank): 12
   frogs, 5 or 6 on the bank; a boop, the frog 4.2 m off, a wade in with it swimming 2 to 4 m off at the river's surface
   (less 0.22 of its size), then a walk inland with it waiting at the bank's edge and going home; no page errors.
-- **Next, maybe:** frog spawn and tadpoles in the shallows in spring; a duck that paddles after you when you swim.
+- **A duck that paddles after you when you swim (built 11-30, overnight; `paddleAlongStart`, `paddleAlongStep` in
+  `critterlife.js`).** The last of this section's "Next, maybe" ("a duck that paddles after you when you swim"); Jason on
+  ducks, 11-19: "OH YELL YES". Quack at a duck and it comes along ("Then it paddles after you: swim, and it'll keep in your
+  wake a little way."). **Swim and it falls in behind you,** 3.5 to 6 m back and a little to one side, the way ducks go
+  in a line (its own 3 m/s on top of keeping up with you, up to 18 m/s; it works out which way you're going from where
+  you were, since it can't see your heading). Stop and it paddles round to your side and bobs there, 3 to 6 m off,
+  dabbling now and then, and quacks every 6 to 12 s. **Dive under and it dabbles over you,** tail up again and again,
+  looking for you ("Above you, the mallard upends, tail in the air, looking for you.", at most every 30 s). **It keeps to
+  the water:** it never paddles onto land; go ashore or up into the air and it waits at the edge, quacking after you, and
+  left 45 m behind there it flies home ("The mallard stays on the water. It quacks after you, then flies home."). It also
+  turns back after 80 s, 260 m from home, or when you outrun it, and flies home, quacking. One follower at a time, bird,
+  bunny, frog or duck. All of it is this phone's alone, like a startle: nothing stored or sent; no new data, records,
+  lexicons or scopes. Tests: 1 (bobs beside you and quacks, in your wake at 5 m/s with no jumps and never off the water,
+  keeps up at 12 m/s, one dabble line when you dive, waits at the edge and gives up when you walk off, and the three
+  other ways home). Headless (desktop and Pixel 7) on Lake Geneva (46.43, 6.62), sea-born: a little grebe 7 m off, a
+  quack, a swim at 10.5 m/s with it 5 to 7 m behind you, a dive with it dabbling overhead; no page errors.
+  - **Two fixes found on the way.** (1) Ducks on a big lake all sat 100 to 300 m south of you: a kind's homes came row
+    by row from the south and stopped at its cap (32 ducks), so on Lake Geneva none were near. Now the nearest cells are
+    taken first (all kinds; only ducks ever reached the cap in practice). Test: 1. (2) Floating on a lake counted as
+    diving: you float 1.5 m under a water's top, and "under the lake" began 0.5 m under the top, so the camera stayed
+    under the water whenever you swam a lake, and the ducks seemed to hang in the air over a murky horizon. Diving now
+    begins half a metre under where you float (`FLOAT_M`), so afloat you see the lake, its shores and the sky.
+- **Next, maybe:** frog spawn and tadpoles in the shallows in spring; ducklings in a line behind a mother duck in spring.
 
 ### Under the sea: shoals and kelp (built 11-19, overnight)
 On the list since the first nights ("maybe kelp and fish underwater"): a sea-born creature dives into an empty sea, with

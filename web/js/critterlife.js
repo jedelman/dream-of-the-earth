@@ -72,7 +72,10 @@ const LOOKS = {
  */
 export function critterHomes(kind, lat, lon, at) {
   const K = KINDS[kind], out = [];
-  for (const c of cellsAround(lat, lon, K.radius, K.cell, K.salt)) {
+  // Nearest first, so when there are more homes than room (ducks on a big lake), the ones kept are round you. (Before
+  // 11-30 the cells came row by row from the south, and on Lake Geneva all 32 ducks sat 100-300 m south of you.)
+  const kx = Math.cos((lat * Math.PI) / 180), far = (c) => ((c.lon - lon) * kx) ** 2 + (c.lat - lat) ** 2;
+  for (const c of cellsAround(lat, lon, K.radius, K.cell, K.salt).sort((a, b) => far(a) - far(b))) {
     const s = at(c);
     if (!s || !CHANCE[s.biomeId]) continue;
     if (kind === "duck" ? !s.wet : s.wet) continue;
@@ -385,4 +388,81 @@ export function leapAlongStep(c, f, me, where, dt, t) {
   const behind = Math.hypot(f.x - me.x, f.z - me.z, Math.max(0, me.air));
   const done = behind > L.lag ? (f.youOk ? "lost" : "stay") : Math.hypot(f.x - c.x, f.z - c.z) > L.leash ? "home" : t - f.t0 > L.s ? "tired" : null;
   return { pose, done, song, plop };
+}
+
+// ---- A duck that paddles after you when you swim (11-30, overnight) ----
+// The small creatures' last "Next, maybe": "a duck that paddles after you when you swim". Quack at a duck and it comes
+// along: when you swim it falls in behind you and keeps in your wake, the way ducks go in a line; when you stop it
+// paddles round to your side and bobs there, quacking now and then. Dive under and it dabbles over you, tail up. It
+// keeps to the water: go ashore or up into the air and it waits at the edge, then flies home. Like the bird, the bunny
+// and the frog, this phone's alone: nothing stored or sent.
+
+/** s, leash, lag, near: as FOLLOW; wake: how far behind you it keeps while you swim (m); paddle: its own speed (m/s),
+ * on top of keeping up with you, up to top; quack: seconds between quacks. */
+export const PADDLE_ALONG = { s: 80, leash: 260, lag: 45, near: [3, 6], wake: [3.5, 6], paddle: 3, top: 18, quack: [6, 12] };
+
+/** It starts following from where it is (from: { x, z }), t on this phone's clock. */
+export function paddleAlongStart(c, from, t) {
+  return { t0: t, x: from.x, z: from.z, songAt: t + 2.5, leg: 0, legAt: null, bearing: 0, side: 0, waiting: false, vx: 0, vz: 0, px: null, pz: null, paddling: false, under: false };
+}
+
+/**
+ * One step of a duck following. f: from paddleAlongStart (changed in place); me: { x, z, speed, onWater (you're at a
+ * river's or lake's surface, or in it), under (dived under it) }; wet(x, z): a river or lake there; dt, t: seconds,
+ * this phone's clock. Returns { pose (idleAt's shape), done: null | "tired" | "home" | "lost" | "shore", song (a quack,
+ * now and then), dabble (you've just dived under, and it dabbles over you) }. "shore": you left the water (ashore, or
+ * up into the air) and stayed away.
+ */
+export function paddleAlongStep(c, f, me, wet, dt, t) {
+  const P = PADDLE_ALONG, seed = Math.floor(c.seed * 1e6);
+  const leg = Math.floor((t - f.t0) / 8);
+  const g = hash2(seed, leg, 191);
+  const toMe = { x: f.x - me.x, z: f.z - me.z };
+  // Which way you're going, smoothed (you have no heading here, only where you were a frame ago).
+  if (f.px !== null && dt > 0) {
+    const k = Math.min(1, dt * 2.5);
+    f.vx += ((me.x - f.px) / dt - f.vx) * k; f.vz += ((me.z - f.pz) / dt - f.vz) * k;
+  }
+  f.px = me.x; f.pz = me.z;
+  const v = Math.hypot(f.vx, f.vz), swimming = me.onWater && v > 1.2;
+  if (f.legAt !== leg) { f.legAt = leg; f.bearing = Math.atan2(toMe.z, toMe.x) + (unit(g) - 0.5) * 1.4; f.side = (unit(g, 3) - 0.5) * 2.4; }
+  let goal;
+  if (swimming) { // in your wake: behind you, a little to one side
+    const ux = f.vx / v, uz = f.vz / v, back = P.wake[0] + (P.wake[1] - P.wake[0]) * unit(g, 9);
+    goal = { x: me.x - ux * back - uz * f.side, z: me.z - uz * back + ux * f.side };
+    f.bearing = Math.atan2(goal.z - me.z, goal.x - me.x); // so when you stop it stays on that side
+  } else {
+    const r = P.near[0] + (P.near[1] - P.near[0]) * unit(g, 9);
+    goal = { x: me.x + Math.cos(f.bearing) * r, z: me.z + Math.sin(f.bearing) * r };
+  }
+  const d = Math.hypot(goal.x - f.x, goal.z - f.z);
+
+  let moved = 0;
+  if (d > (f.paddling ? 0.4 : 1.2)) { // once it's paddling it comes all the way in
+    const sp = Math.min(P.top, P.paddle + 1.1 * me.speed) * Math.min(1, 0.4 + d / 6);
+    const step = Math.min(d, sp * dt), nx = f.x + ((goal.x - f.x) / d) * step, nz = f.z + ((goal.z - f.z) / d) * step;
+    if (wet(nx, nz)) { f.x = nx; f.z = nz; moved = step; f.waiting = false; } else f.waiting = true; // at the water's edge, it stops
+  } else f.waiting = false;
+  f.paddling = moved > 0;
+
+  let dabble = false;
+  if (me.under && !f.under) dabble = true;
+  f.under = !!me.under;
+  const ph = c.seed * 97;
+  const yaw = moved > 0 ? Math.atan2(-(goal.x - f.x + 1e-9), -(goal.z - f.z)) : Math.atan2(toMe.x, toMe.z) + 0.4 * Math.sin(t * 0.5 + ph);
+  // Paddling: a bob with each stroke, its head going with it. Still: it floats, and dabbles now and then; over you
+  // while you're under, it dabbles and dabbles, looking for you.
+  const dab = f.under ? Math.max(0, Math.sin(t * 1.6 + ph)) ** 2 : Math.max(0, Math.sin(t * 0.9 + ph * 1.3)) ** 10;
+  const pose = moved > 0
+    ? { x: f.x, z: f.z, lift: 0.05 * (1 + Math.sin(t * 7 + ph)), yaw, squash: 1, flap: 0, pitch: 0.05 * Math.sin(t * 7 + ph), moving: true, flying: false }
+    : { x: f.x, z: f.z, lift: 0.05 * (1 + Math.sin(t * 1.5 + ph)), yaw, squash: 1, flap: 0, pitch: 1.1 * dab, moving: false, flying: false };
+
+  let song = false;
+  if (t >= f.songAt) {
+    f.songAt = t + P.quack[0] + (P.quack[1] - P.quack[0]) * unit(hash2(seed, ++f.leg, 197));
+    song = me.onWater || f.waiting; // it quacks after you from the edge, too
+  }
+  const behind = Math.hypot(f.x - me.x, f.z - me.z);
+  const done = behind > P.lag ? (me.onWater ? "lost" : "shore") : Math.hypot(f.x - c.x, f.z - c.z) > P.leash ? "home" : t - f.t0 > P.s ? "tired" : null;
+  return { pose, done, song, dabble };
 }

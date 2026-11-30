@@ -2,7 +2,7 @@
 // kind. Where they are comes from critterlife.js (homes by biome, a day on the shared clock); what they do about you
 // is decided here, on this phone only: rush at one and it runs, touch one gently and it answers.
 import * as THREE from "three";
-import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG } from "./critterlife.js";
+import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
@@ -104,7 +104,7 @@ function mesh(kind) {
   return { m, colA, colB, flap };
 }
 
-/** How fast each goes home when it stops following you (m/s): a bird flies, a bunny bounds, a frog leaps. */
+/** How fast each goes home when it stops following you (m/s): a bird flies, a bunny bounds, a frog leaps, a duck flies. */
 const homeSpeed = (kind) => (kind === "bunny" ? 10 : kind === "frog" ? 7 : 14);
 
 /** plants: for perches (a bird may fly up into a tree); terrain: heights and relief. */
@@ -113,7 +113,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   const meshes = Object.fromEntries(Object.keys(KINDS).map((k) => [k, mesh(k)]));
   for (const k of Object.keys(meshes)) group.add(meshes[k].m);
   const local = new Map(); // key -> { startle: { t0, from, away } | null, back: { t0, from } | null, calmUntil, touchAt }
-  let centre = null, all = [], frameT = 0, lastT = null, followKey = null; // followKey: the little bird, bunny or frog following you, if any
+  let centre = null, all = [], frameT = 0, lastT = null, followKey = null; // followKey: the little bird, bunny, frog or duck following you, if any
   // Where a frog may go (11-28): "water" (a river or a lake), "bank" (dry ground by one), "dry" or "no" (the sea).
   const frogWhere = (x, z) => terrain.heightAt(x, z) <= 0.5 && !terrain.wet?.(x, z) ? "no" : terrain.wet?.(x, z) ? "water" : terrain.nearWet?.(x, z, LEAP_ALONG.bank) ? "bank" : "dry";
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, "YXZ"), sc = new THREE.Vector3(), p3 = new THREE.Vector3(), col = new THREE.Color();
@@ -191,7 +191,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
     /**
      * Each frame. clock: the shared clock (s); sunAltitude in degrees; me: { x, y, z, speed, ground, target (a
      * critter key a trip is heading to, or null) }; canSit(x, z): ground a bird may land on (not water). Returns what
-     * happened: [{ c, what: "startled" | "song" | "plop" | "tired" | "home" | "lost" | "shore" | "stay" }] (song: a follower's song, sniff or croak; plop: a following frog leapt into the water;
+     * happened: [{ c, what: "startled" | "song" | "plop" | "dabble" | "tired" | "home" | "lost" | "shore" | "stay" }] (song: a follower's song, sniff, croak or quack; plop: a following frog leapt into the water; dabble: you dived under a following duck;
      * with binky for a bunny's happy jump; the rest: a follower goes home).
      */
     update(t, clock, sunAltitude, me, canSit = () => true) {
@@ -213,7 +213,11 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         let s = local.get(c.key), followPose = null;
         if (s && s.follow) { // following you: its own way, on this phone's clock, until it turns for home
           const you = { x: me.x, z: me.z, air: me.y - me.ground, speed: me.speed };
-          const step = c.kind === "bunny" ? hopAlongStep(c, s.follow, you, canSit, dt, t) : c.kind === "frog" ? leapAlongStep(c, s.follow, you, frogWhere, dt, t) : followStep(c, s.follow, you, canSit, dt, t);
+          if (c.kind === "duck") { // on the water with it (at a river's or lake's surface, or under it), or dived under
+            const w = waterAt(me.x, me.z);
+            you.onWater = w != null && me.y < w + 3; you.under = w != null && me.y < w - 2.6; // you float 1.5 m under a lake's top
+          }
+          const step = c.kind === "bunny" ? hopAlongStep(c, s.follow, you, canSit, dt, t) : c.kind === "frog" ? leapAlongStep(c, s.follow, you, frogWhere, dt, t) : c.kind === "duck" ? paddleAlongStep(c, s.follow, you, (x, z) => !!terrain.wet?.(x, z), dt, t) : followStep(c, s.follow, you, canSit, dt, t);
           const why = step.done;
           if (why) {
             const p = step.pose, idle = idleAt(c, clock, c.perch);
@@ -225,6 +229,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
             followPose = step.pose;
             if (step.song) events.push({ c, what: "song", binky: !!step.binky });
             if (step.plop) events.push({ c, what: "plop" });
+            if (step.dabble) events.push({ c, what: "dabble" });
           }
         }
         // Rushed at, it runs (unless it's what you're walking up to, or it trusts you now, or it's following you).
@@ -294,7 +299,8 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       let following = false;
       // A frog comes along only from a bank (11-28: "a frog that hops along by the water").
       const where = c.kind === "frog" ? frogWhere(c.now.x, c.now.z) : null;
-      if (c.kind === "bird" || c.kind === "bunny" || (c.kind === "frog" && frogMayGo(where))) {
+      // A duck comes along and paddles after you when you swim (11-30).
+      if (c.kind === "bird" || c.kind === "bunny" || c.kind === "duck" || (c.kind === "frog" && frogMayGo(where))) {
         const old = followKey && followKey !== key ? local.get(followKey) : null, oc = old && all.find((q) => q.key === followKey);
         if (old && old.follow) { // the one following you before flies home, quietly
           const f = old.follow, idle = oc ? idleAt(oc, frameT, oc.perch) : f;
@@ -304,17 +310,18 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         s.startle = null; s.back = null;
         s.follow = c.kind === "bunny" ? hopAlongStart(c, { x: c.now.x, z: c.now.z }, t)
           : c.kind === "frog" ? leapAlongStart(c, { x: c.now.x, z: c.now.z }, t, where === "water")
+          : c.kind === "duck" ? paddleAlongStart(c, { x: c.now.x, z: c.now.z }, t)
           : followStart(c, { x: c.now.x, z: c.now.z, lift: Math.max(0, c.now.y - Math.max(0, terrain.heightAt(c.now.x, c.now.z))) }, t);
         followKey = key;
         following = true;
       }
       return { key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size, following };
     },
-    /** The little bird, bunny or frog following you now: { key, kind, name, x, y, z, flying, waiting, swimming } or null. */
+    /** The little bird, bunny, frog or duck following you now: { key, kind, name, x, y, z, flying, waiting, swimming } or null. */
     get follower() {
       const c = followKey && all.find((q) => q.key === followKey);
       const f = c && local.get(c.key)?.follow;
-      return c && c.now && c.now.following ? { key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, flying: c.now.flying, waiting: !!(f && f.waiting), swimming: !!(f && f.swim > 0.5) } : null;
+      return c && c.now && c.now.following ? { key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, flying: c.now.flying, waiting: !!(f && f.waiting), swimming: c.kind === "duck" || !!(f && f.swim > 0.5) } : null;
     },
     get counts() { return Object.fromEntries(Object.keys(meshes).map((k) => [k, meshes[k].m.count])); },
     get clock() { return frameT; },
