@@ -54,7 +54,7 @@ tropics). Keep still by a river a while and one leaps right beside you.
 
 **Tides and currents:** the sea rises and falls with the real Moon and Sun, and so do the great lakes. Stand still in a
 river and its current carries you downstream. Face downstream in a river and it will carry you, as fast as it is deep, all the way to the sea. Walk into a lake and you swim. Ducks paddle on rivers and lakes, and
-frogs croak along the banks.
+frogs croak along the banks. Quack at a duck and it paddles after you when you swim, keeping in your wake.
 
 **Watersheds:** every bit of land drains somewhere. The first time you're in one of 321 river basins (worked out from
 the terrain and Natural Earth's rivers, `scripts/basins`), you know it: its name, its size, where its rain goes. It goes in

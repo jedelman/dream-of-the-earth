@@ -1306,8 +1306,12 @@ function waterTop(x, z) {
   const l = !state.realm && world ? world.inland.lakeAt(x, z) : null;
   return l ? { top: lakeTop(l), lake: l } : { top: seaY(), lake: null };
 }
-/** Swimming under a lake's surface: the camera follows you down, under the ground drawn there at the lake's level. */
-const underLake = () => !state.realm && state.mode === "water" && !!world?.inland.lakeAt(state.pos.x, state.pos.z) && state.pos.y < waterTop(state.pos.x, state.pos.z).top - 0.5;
+/** How far under a water's top you float (m): the step holds you there at the surface. */
+const FLOAT_M = 1.5;
+/** Swimming under a lake's surface: the camera follows you down, under the ground drawn there at the lake's level.
+ *  Half a metre under where you float, not under the top itself (until 11-30 floating counted as diving, so the camera
+ *  stayed under the water and the ducks seemed to hang in the air). */
+const underLake = () => !state.realm && state.mode === "water" && !!world?.inland.lakeAt(state.pos.x, state.pos.z) && state.pos.y < waterTop(state.pos.x, state.pos.z).top - FLOAT_M - 0.5;
 /** How high the camera may go under a lake: under the ground drawn there (the lake's level, or lower where the
  *  terrain under a great lake lies below it), but over its dream bed. */
 function lakeCeil(x, z) {
@@ -1405,7 +1409,7 @@ function step(dt) {
   }
   if (state.mode === "water") {
     const top = waterTop(p.x, p.z).top;
-    if (p.y > top - 1.5 && !(up > 0 && wings() > 0)) { p.y = top - 1.5; state.vy = Math.min(state.vy, 0); } // float at the surface, as the tide has it
+    if (p.y > top - FLOAT_M && !(up > 0 && wings() > 0)) { p.y = top - FLOAT_M; state.vy = Math.min(state.vy, 0); } // float at the surface, as the tide has it
     if (p.y < g2 + 2) p.y = g2 + 2;
     // Dive depth is the sea's gate (Jason, 11-09: "Oceans gate by being large - dive depth is the unlock").
     const deepest = top - 1.5 - maxDepth(body().swim);
@@ -2011,12 +2015,13 @@ function touchWater(c) {
   });
 }
 /** What the small creatures did this frame (ran from you), and now and then a croak or a song from nearby. */
-let fledAt = -10, fledEver = false, chorusAt = 0, binkyAt = -30, plopAt = -60;
+let fledAt = -10, fledEver = false, chorusAt = 0, binkyAt = -30, plopAt = -60, dabbleAt = -60;
 function critterNews(events, t, sunAltitude) {
   for (const ev of events) {
     if (ev.what === "song") { // a little bird following you sings now and then; a bunny sniffs, and sometimes does a binky
       if (ev.c.kind === "bunny") { sound.sniff(); if (ev.binky && t - binkyAt > 25) { logLine(`The ${ev.c.name} does a binky beside you.`, "creature"); binkyAt = t; } }
       else if (ev.c.kind === "frog") sound.croak(1.2 / ev.c.size, true);
+      else if (ev.c.kind === "duck") sound.quack(2 / ev.c.size, true);
       else sound.song(Math.floor(t), true);
       continue;
     }
@@ -2025,7 +2030,11 @@ function critterNews(events, t, sunAltitude) {
       if (t - plopAt > 30) { logLine(`Plop: the ${ev.c.name} leaps into the water after you.`, "creature"); plopAt = t; }
       continue;
     }
-    if (ev.what !== "startled") { if (ev.c.kind === "bird") sound.flutter(); logLine(followLine(ev.what, ev.c.name, ev.c.kind), "creature"); continue; } // it goes home
+    if (ev.what === "dabble") { // you dived under a duck following you: it dabbles over you, looking
+      if (t - dabbleAt > 30) { logLine(`Above you, the ${ev.c.name} upends, tail in the air, looking for you.`, "creature"); dabbleAt = t; }
+      continue;
+    }
+    if (ev.what !== "startled") { if (ev.c.kind === "bird" || ev.c.kind === "duck") sound.flutter(); if (ev.c.kind === "duck") sound.quack(2 / ev.c.size); logLine(followLine(ev.what, ev.c.name, ev.c.kind), "creature"); continue; } // it goes home
     if (ev.c.kind === "bird" || ev.c.kind === "duck") sound.flutter();
     if (ev.c.kind === "duck") sound.quack(2 / ev.c.size);
     if (t - fledAt > 6) { logLine(fledLine(ev.c.kind, ev.c.name, !fledEver), "creature"); fledAt = t; fledEver = true; }

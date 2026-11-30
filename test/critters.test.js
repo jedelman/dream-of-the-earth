@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { critterHomes, idleAt, startledAt, KINDS, CHANCE, STARTLE_S, FOLLOW, followStart, followStep, HOP_ALONG, hopAlongStart, hopAlongStep, LEAP_ALONG, leapAlongStart, leapAlongStep, frogMayGo } from "../web/js/critterlife.js";
+import { critterHomes, idleAt, startledAt, KINDS, CHANCE, STARTLE_S, FOLLOW, followStart, followStep, HOP_ALONG, hopAlongStart, hopAlongStep, LEAP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, PADDLE_ALONG, paddleAlongStart, paddleAlongStep } from "../web/js/critterlife.js";
 
 // A flat world of one biome around (lat, lon), 1 m per metre east/north.
 const flat = (biomeId, h = 50, wet = false) => (c) => ({ p: { x: (c.lon - 10) * 111320 * Math.cos((45 * Math.PI) / 180), z: -(c.lat - 45) * 111320 }, h, biomeId, wet, byWater: false, waterY: wet ? h + 1.2 : null });
@@ -82,6 +82,16 @@ test("ducks live only on rivers and lakes, floating at the water's surface; frog
   const dry = critterHomes("frog", 45, 10, flat("steppe")).length;
   const bank = critterHomes("frog", 45, 10, (c) => ({ ...flat("steppe")(c), byWater: true })).length;
   assert.ok(bank > dry * 3, `${dry} → ${bank}`);
+});
+
+test("when there are more homes than room, the ones kept are the nearest (ducks on a big lake sit round you)", () => {
+  const ducks = critterHomes("duck", 45, 10, flat("oceanic", 50, true)), at = flat("oceanic", 50, true);
+  assert.equal(ducks.length, KINDS.duck.max, "a big lake fills up");
+  const here = at({ lat: 45, lon: 10 }).p, d = ducks.map((c) => Math.hypot(c.x - here.x, c.z - here.z));
+  assert.ok(Math.min(...d) < 40, `one close by (${Math.min(...d).toFixed(0)} m)`);
+  assert.ok(Math.max(...d) < 0.75 * KINDS.duck.radius, `all round you (${Math.max(...d).toFixed(0)} m at most)`);
+  const south = ducks.filter((c) => c.z > here.z).length;
+  assert.ok(south > 8 && south < 24, `on every side (${south} of ${ducks.length} south of you)`);
 });
 
 test("a little bird you whistle to follows you a little way, then flies home", () => {
@@ -255,4 +265,61 @@ test("a frog you boop on a bank leaps along by the water, swims after you, but k
   assert.equal(leapAlongStep(c, g, { x: c.x + 22, z: c.z, air: 0, speed: 0 }, where, dt, LEAP_ALONG.s + 1).done, "tired");
   const h = leapAlongStart(c, { x: c.x + 20, z: c.z }, 0);
   assert.equal(leapAlongStep(c, h, { x: c.x + 20, z: c.z + LEAP_ALONG.lag + 30, air: 0, speed: 60 }, where, dt, 1).done, "lost");
+});
+
+test("a duck you quack at paddles after you when you swim, in your wake, but keeps to the water", () => {
+  const [c] = critterHomes("duck", 45, 10, homeOf("duck"));
+  assert.ok(c, "a duck to quack at");
+  const dt = 1 / 30;
+  // A lake from x = c.x - 100 to c.x + 120 (north and south as far as you like); past it, dry land.
+  const wet = (x) => x > c.x - 100 && x < c.x + 120;
+  // You float still on the lake: it paddles over and bobs beside you, quacking now and then.
+  let me = { x: c.x + 15, z: c.z, speed: 0, onWater: true, under: false }, f = paddleAlongStart(c, { x: c.x, z: c.z }, 0), t = 0, r, quacks = 0;
+  for (; t < 20; t += dt) { r = paddleAlongStep(c, f, me, wet, dt, t); quacks += r.song; }
+  let d = Math.hypot(r.pose.x - me.x, r.pose.z - me.z);
+  assert.ok(d >= PADDLE_ALONG.near[0] - 0.6 && d <= PADDLE_ALONG.near[1] + 1, `bobs beside you (${d.toFixed(1)} m)`);
+  assert.equal(r.done, null);
+  assert.ok(quacks >= 2, `quacks now and then (${quacks})`);
+  // You swim north at 5 m/s: it falls in behind you, in your wake, never jumping, never off the water.
+  let prev = r.pose, behind = 0, n = 0;
+  for (let k = 0; k < 30 / dt; k++, t += dt) {
+    me = { ...me, z: me.z - 5 * dt, speed: 5 };
+    r = paddleAlongStep(c, f, me, wet, dt, t);
+    assert.ok(Math.hypot(r.pose.x - prev.x, r.pose.z - prev.z) < 0.8, "no jumps");
+    assert.ok(wet(r.pose.x), "on the water");
+    assert.equal(r.done, null, `still with you at ${t.toFixed(1)} s`);
+    if (k * dt > 8) { n++; if (r.pose.z > me.z + 2) behind++; assert.ok(Math.hypot(r.pose.x - me.x, r.pose.z - me.z) < 10, "keeps close"); }
+    prev = r.pose;
+  }
+  assert.ok(behind > 0.9 * n, `in your wake (${behind} of ${n} frames behind you)`);
+  // Faster, it keeps up too (its paddling scales with you, up to its top speed).
+  for (let k = 0; k < 5 / dt; k++, t += dt) { me = { ...me, z: me.z - 12 * dt, speed: 12 }; r = paddleAlongStep(c, f, me, wet, dt, t); }
+  assert.ok(Math.hypot(r.pose.x - me.x, r.pose.z - me.z) < 12 && r.done === null, `keeps up at 12 m/s (${Math.hypot(r.pose.x - me.x, r.pose.z - me.z).toFixed(1)} m, ${r.done})`);
+  // You stop and dive under: it dabbles over you, tail up, once said.
+  let dabbles = 0, up = 0;
+  for (let k = 0; k < 8 / dt; k++, t += dt) { r = paddleAlongStep(c, f, { ...me, speed: 0, under: true }, wet, dt, t); dabbles += r.dabble; up = Math.max(up, r.pose.pitch); }
+  assert.equal(dabbles, 1, "one dabble news");
+  assert.ok(up > 0.9, "tail up, head under");
+  // You climb out east and walk off: it comes to the edge, waits there quacking after you, then flies home.
+  const s = paddleAlongStart(c, { x: c.x + 100, z: c.z }, 0);
+  me = { x: c.x + 105, z: c.z, speed: 0, onWater: true, under: false };
+  let edge = false, off = false;
+  for (t = 0, r = { done: null }; t < 60 && !r.done; t += dt) {
+    if (t > 3) me = { ...me, x: me.x + 4 * dt, speed: 4, onWater: wet(me.x) };
+    r = paddleAlongStep(c, s, me, wet, dt, t);
+    if (!wet(r.pose.x)) off = true;
+    if (s.waiting) edge = true;
+  }
+  assert.equal(off, false, "never leaves the water");
+  assert.ok(edge, "waits at the edge");
+  assert.equal(r.done, "shore");
+  // Past its leash it turns back; it tires after a while; a fast creature leaves it behind.
+  const w = paddleAlongStart(c, { x: c.x, z: c.z }, 0);
+  me = { x: c.x + 3, z: c.z, speed: 6, onWater: true };
+  for (t = 0, r = { done: null }; t < PADDLE_ALONG.s && !r.done; t += dt) { me = { ...me, z: me.z + 6 * dt }; r = paddleAlongStep(c, w, me, wet, dt, t); }
+  assert.equal(r.done, "home");
+  const g = paddleAlongStart(c, { x: c.x, z: c.z }, 0);
+  assert.equal(paddleAlongStep(c, g, { x: c.x + 4, z: c.z, speed: 0, onWater: true }, wet, dt, PADDLE_ALONG.s + 1).done, "tired");
+  const h = paddleAlongStart(c, { x: c.x, z: c.z }, 0);
+  assert.equal(paddleAlongStep(c, h, { x: c.x, z: c.z + PADDLE_ALONG.lag + 30, speed: 60, onWater: true }, wet, dt, 1).done, "lost");
 });

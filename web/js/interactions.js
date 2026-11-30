@@ -74,8 +74,16 @@ const LEAP_LINES = {
   lost: (n) => `You've left the ${n} behind. It leaps home.`,
   stay: (n) => `The ${n} keeps to the water and its banks. It watches you go, then leaps home.`,
 };
-/** A follower's news: "start", or why it went home ("tired", "home", "lost"; for a bunny "shore"; for a frog "stay"). */
-export const followLine = (what, name, kind = "bird") => (kind === "bunny" ? HOP_LINES : kind === "frog" ? LEAP_LINES : FOLLOW_LINES)[what](name);
+// A duck you quack at (11-30) paddles after you when you swim, in your wake, but keeps to the water.
+const PADDLE_LINES = {
+  start: () => "Then it paddles after you: swim, and it'll keep in your wake a little way.",
+  tired: (n) => `The ${n} has come far enough. It quacks goodbye and flies home.`,
+  home: (n) => `The ${n} won't go any further from home. It runs along the water and flies back.`,
+  lost: (n) => `You've left the ${n} behind. It flies home.`,
+  shore: (n) => `The ${n} stays on the water. It quacks after you, then flies home.`,
+};
+/** A follower's news: "start", or why it went home ("tired", "home", "lost"; for a bunny or a duck "shore"; for a frog "stay"). */
+export const followLine = (what, name, kind = "bird") => (kind === "bunny" ? HOP_LINES : kind === "frog" ? LEAP_LINES : kind === "duck" ? PADDLE_LINES : FOLLOW_LINES)[what](name);
 /** Running from you. The first time, a hint: tap one, and you'll walk up gently. */
 export const fledLine = (kind, name, first) => FLED[kind](name) + (first ? " Tap one to walk up gently." : "");
 export function butterflyLine(hue, seed, n = 0) {
