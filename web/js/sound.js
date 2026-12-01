@@ -126,6 +126,12 @@ export const sound = {
       noise(t + i * 0.2, 0.12, v * 0.3, "bandpass", 1300, 900, 4);
     }
   },
+  /** Ducklings: a quick run of high peeps, one each for a few of them (n: how many there are). */
+  peep(n = 4) {
+    if (!audio()) return;
+    const t = ctx.currentTime + 0.45;
+    for (let i = 0; i < Math.min(6, n); i++) tone("sine", 3900 + (i % 3) * 300, 3300 + (i % 2) * 400, t + i * 0.09 + (i % 2) * 0.03, 0.06, 0.07);
+  },
   /** A frog: a low, buzzy croak, twice. Bigger frogs croak lower. quiet: one far off, at night. */
   croak(pitch = 1, quiet = false) {
     if (!audio()) return;

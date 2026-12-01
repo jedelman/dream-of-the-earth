@@ -581,7 +581,31 @@ Jason: "Maybe we could add small creatures? Bunnies and frogs and little birds".
     diving: you float 1.5 m under a water's top, and "under the lake" began 0.5 m under the top, so the camera stayed
     under the water whenever you swam a lake, and the ducks seemed to hang in the air over a murky horizon. Diving now
     begins half a metre under where you float (`FLOAT_M`), so afloat you see the lake, its shores and the sky.
-- **Next, maybe:** frog spawn and tadpoles in the shallows in spring; ducklings in a line behind a mother duck in spring.
+- **Ducklings in a line behind their mother (built 12-01, overnight; `broodSeason`, `broodOf`, `lineBehind`,
+  `ducklingsAt` in `critterlife.js`).** From this section's "Next, maybe": "ducklings in a line behind a mother duck in
+  spring". **When it's the season where she lives,** about half the ducks have a brood of three to eight ducklings that
+  paddle in a line behind her, along the way she went, swaying a little and dabbling now and then. The season is
+  computed from the latitude and the real date (the shared clock), so everyone sees the same broods: the first ones
+  hatch about day 75 of the year plus 0.9 days for each degree of latitude (late April on Lake Geneva, mid-May at 65° N),
+  half a year later in the south (Lake Taupo has them now, in December), and they're about for 80 days. Within 23° of
+  the equator, where ducks breed with the rains, each mother has her own time of year (about a fifth have ducklings on
+  any day). Through the season the ducklings grow (0.36 to 0.56 of their mother's size, dream-sized like everything
+  else) and a brood thins a little (about a third fewer by the end). Brown backs with yellow faces for most kinds; little
+  grebe chicks are dark and stripy-looking, eider and goldeneye ducklings dark, whistling-duck ducklings dark and buff.
+  The line follows her trail, which critters.js keeps (it starts as where her day on the shared clock took her these last
+  20 s, so everyone's line starts the same). **She keeps to her brood:** rush near and the ducklings bunch up close
+  behind her instead of her flying off; "(E) Quack at the mallard and her ducklings" and she answers ("The mallard keeps
+  herself between you and her five ducklings, and quacks: hello, and that's near enough."), the ducklings peep (a new
+  run of high notes in `sound.js`) and paddle in close, but she doesn't come along with you. A duck without a brood
+  still does. Ducklings aren't something to touch on their own. Nothing stored or sent; no new data, records, lexicons or
+  scopes. 20 triangles a duckling, one instanced mesh of up to 160. Tests: 4 (the season north, south and in the
+  tropics, later poleward; about half the mothers, the same on every phone, growing and thinning; the line along the
+  trail, round a corner, past its end, in order, no jumps, huddling; the words and the prompt). Headless (desktop and
+  Pixel 7): Lake Taupo (-38.8, 175.9) on the real date, 41 ducklings among 32 ducks, a mandarin duck with six; and Lake
+  Geneva (46.43, 6.62) with the browser's clock set to 20 May 2027, 53 ducklings, a mallard with five in a line, the
+  prompt and the quack; no page errors. `__dream.broods()` lists the broods near you with where each duckling is.
+- **Next, maybe:** frog spawn and tadpoles in the shallows in spring; a mother duck who leads her brood away from you
+  across the water (now they only bunch up).
 
 ### Under the sea: shoals and kelp (built 11-19, overnight)
 On the list since the first nights ("maybe kelp and fish underwater"): a sea-born creature dives into an empty sea, with
