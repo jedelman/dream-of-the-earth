@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { critterHomes, idleAt, startledAt, KINDS, CHANCE, STARTLE_S, FOLLOW, followStart, followStep, HOP_ALONG, hopAlongStart, hopAlongStep, LEAP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, PADDLE_ALONG, paddleAlongStart, paddleAlongStep } from "../web/js/critterlife.js";
+import { critterHomes, idleAt, startledAt, KINDS, CHANCE, STARTLE_S, FOLLOW, followStart, followStep, HOP_ALONG, hopAlongStart, hopAlongStep, LEAP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, PADDLE_ALONG, paddleAlongStart, paddleAlongStep, BROOD, broodSeason, broodOf, lineBehind, ducklingsAt } from "../web/js/critterlife.js";
+import { broodLine, promptFor } from "../web/js/interactions.js";
 
 // A flat world of one biome around (lat, lon), 1 m per metre east/north.
 const flat = (biomeId, h = 50, wet = false) => (c) => ({ p: { x: (c.lon - 10) * 111320 * Math.cos((45 * Math.PI) / 180), z: -(c.lat - 45) * 111320 }, h, biomeId, wet, byWater: false, waterY: wet ? h + 1.2 : null });
@@ -322,4 +323,92 @@ test("a duck you quack at paddles after you when you swim, in your wake, but kee
   assert.equal(paddleAlongStep(c, g, { x: c.x + 4, z: c.z, speed: 0, onWater: true }, wet, dt, PADDLE_ALONG.s + 1).done, "tired");
   const h = paddleAlongStart(c, { x: c.x, z: c.z }, 0);
   assert.equal(paddleAlongStep(c, h, { x: c.x, z: c.z + PADDLE_ALONG.lag + 30, speed: 60, onWater: true }, wet, dt, 1).done, "lost");
+});
+
+test("ducklings come in the breeding season where the duck lives: north in late spring, south half a year on, the tropics any time", () => {
+  const at = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+  // Lake Geneva (46.4 N): ducklings in May and June, none in winter.
+  assert.ok(broodSeason(46.4, at(2027, 5, 15)));
+  assert.ok(broodSeason(46.4, at(2027, 6, 30)));
+  assert.equal(broodSeason(46.4, at(2026, 12, 1)), null);
+  assert.equal(broodSeason(46.4, at(2027, 3, 1)), null);
+  // Lake Taupo (38.8 S): ducklings now (December), none in its winter.
+  assert.ok(broodSeason(-38.8, at(2026, 12, 1)));
+  assert.equal(broodSeason(-38.8, at(2027, 6, 1)), null);
+  // Further from the equator, later: the first broods at 65 N come weeks after those at 35 N.
+  const firstDay = (lat) => { for (let d = 0; d < 365; d++) if (broodSeason(lat, at(2027, 1, 1) + d * 86400)) return d; return -1; };
+  assert.ok(firstDay(65) - firstDay(35) >= 21, `${firstDay(35)} ${firstDay(65)}`);
+  // It runs on through the season: u climbs from 0 to 1.
+  const s1 = broodSeason(46.4, at(2027, 5, 1)), s2 = broodSeason(46.4, at(2027, 6, 20));
+  assert.ok(s1.u < s2.u && s2.u < 1 && s1.u >= 0);
+  // In the tropics each mother keeps her own season: on any day some have ducklings and some don't.
+  const seeds = Array.from({ length: 200 }, (_, i) => (i + 0.5) / 200);
+  const on = seeds.filter((sd) => broodSeason(5, at(2026, 12, 1), sd)).length;
+  assert.ok(on > 20 && on < 90, String(on));
+});
+
+test("about half the ducks have a brood in season, the same on every phone; ducklings grow and a brood thins", () => {
+  const ducks = critterHomes("duck", 45, 10, homeOf("duck"));
+  const may = Date.UTC(2027, 4, 10) / 1000, july = Date.UTC(2027, 6, 1) / 1000, winter = Date.UTC(2027, 0, 10) / 1000;
+  const lat = 45;
+  assert.ok(ducks.length >= 20);
+  assert.equal(ducks.filter((c) => broodOf(c, lat, winter)).length, 0, "none in winter");
+  const mothers = ducks.filter((c) => broodOf(c, lat, may));
+  assert.ok(mothers.length > ducks.length * 0.25 && mothers.length < ducks.length * 0.75, `${mothers.length}/${ducks.length}`);
+  assert.deepEqual(mothers.map((c) => broodOf(c, lat, may)), mothers.map((c) => broodOf(c, lat, may)));
+  for (const c of mothers) {
+    const a = broodOf(c, lat, may), b = broodOf(c, lat, july);
+    assert.ok(a.n >= 2 && a.n <= BROOD.n[1]);
+    assert.ok(a.size < c.size * 0.5 && a.size > c.size * 0.2, "small beside her");
+    if (b) { assert.ok(b.size > a.size, "they grow"); assert.ok(b.n <= a.n, "a brood thins"); }
+  }
+  assert.equal(broodOf({ ...ducks[0], kind: "bunny" }, lat, may), null, "only ducks");
+  const grebe = { ...mothers[0], name: "little grebe" }, mallard = { ...mothers[0], name: "mallard" };
+  assert.notDeepEqual(broodOf(grebe, lat, may).body, broodOf(mallard, lat, may).body, "stripy grebe chicks, brown and yellow ducklings");
+});
+
+test("ducklings paddle in a line along their mother's trail, spaced out, facing her; bunched up when something rushes near", () => {
+  // Straight trail going north (she swam toward -z): the line runs back toward +z.
+  const trail = Array.from({ length: 40 }, (_, i) => ({ x: 0, z: i * 0.5 }));
+  const pts = lineBehind(trail, 0, [1, 1, 1]);
+  assert.deepEqual(pts.map((p) => [p.x, p.z]), [[0, 1], [0, 2], [0, 3]]);
+  for (const p of pts) assert.ok(Math.abs(p.yaw) < 1e-9, "facing -z, toward her");
+  // Round a corner: every point is on the trail, at the right distance along it.
+  const bend = [{ x: 0, z: 0 }, { x: 0, z: 2 }, { x: 2, z: 2 }];
+  const b = lineBehind(bend, 0, [1, 2]);
+  assert.deepEqual(b.map((p) => [p.x, p.z]), [[0, 1], [1, 2]]);
+  // Past the trail's end it runs straight on; with no trail at all, straight behind her.
+  assert.deepEqual(lineBehind([{ x: 0, z: 0 }, { x: 0, z: 1 }], 0, [3]).map((p) => [p.x, p.z]), [[0, 3]]);
+  const lone = lineBehind([{ x: 5, z: 5 }], Math.PI / 2, [2])[0]; // facing -x: behind is +x
+  assert.ok(Math.abs(lone.x - 7) < 1e-9 && Math.abs(lone.z - 5) < 1e-9);
+  // The ducklings themselves: in order behind her, spaced, never on top of her or each other; closer when huddled.
+  const mother = { x: 0, z: 0, yaw: 0, size: 2 }, brood = { n: 6, size: 0.7 };
+  const spread = (h) => { const d = ducklingsAt(mother, trail, brood, 12.3, h); return Math.hypot(d[5].x - mother.x, d[5].z - mother.z); };
+  for (const t of [0, 3.7, 50]) {
+    const d = ducklingsAt(mother, trail, brood, t);
+    assert.equal(d.length, 6);
+    for (let i = 0; i < 6; i++) {
+      assert.ok(d[i].z > 0.5 * (i + 1), "behind her, in order");
+      if (i) assert.ok(Math.hypot(d[i].x - d[i - 1].x, d[i].z - d[i - 1].z) > 0.4, "not on top of each other");
+      assert.ok(Math.abs(d[i].yaw) < 0.3, "facing her way");
+      assert.ok(d[i].lift >= 0 && d[i].lift < 0.1, "on the water");
+    }
+  }
+  assert.ok(spread(1) < spread(0) * 0.7, "huddled close");
+  // No jumps from one moment to the next.
+  let prev = ducklingsAt(mother, trail, brood, 0);
+  for (let t = 1 / 60; t < 10; t += 1 / 60) {
+    const d = ducklingsAt(mother, trail, brood, t);
+    for (let i = 0; i < 6; i++) assert.ok(Math.hypot(d[i].x - prev[i].x, d[i].z - prev[i].z) < 0.05);
+    prev = d;
+  }
+});
+
+test("a mother duck with her brood has her own words and prompt", () => {
+  const line = broodLine("mallard", 5, "Nyo", 7, 0);
+  assert.match(line, /mallard/);
+  assert.match(line, /five|Five/);
+  assert.match(line, /duckling/);
+  assert.equal(promptFor({ kind: "critter", species: "duck", name: "mallard", brood: 5 }), "Quack at the mallard and her ducklings");
+  assert.equal(promptFor({ kind: "critter", species: "duck", name: "mallard", brood: 0 }), "Quack at the mallard");
 });

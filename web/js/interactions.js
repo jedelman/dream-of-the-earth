@@ -48,6 +48,17 @@ const CRITTER_LINES = {
   duck: (n, me) => [`The ${n} quacks back at ${me}, twice, very firmly.`, `The ${n} rises up on the water and flaps its wings at you: a stretch, or a hello.`, `The ${n} paddles over to see if you've brought anything.`, `The ${n} dabbles, tail up, then comes up quacking.`],
   bird: (n) => [`The ${n} sings three notes back.`, `The ${n} tilts its head, then answers.`, `The ${n} hops closer to listen, and trills.`, `The ${n} fluffs up and sings a little louder.`],
 };
+// A mother duck with her brood (12-01) quacks back, and her ducklings answer; she keeps to them, so doesn't come along.
+const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+export function broodLine(name, n, me, seed, k = 0) {
+  const many = COUNT[n] ?? String(n);
+  return pickOf([
+    `The ${name} quacks back at ${me}, low and firm. Behind her, ${many} ducklings peep and paddle in close.`,
+    `The ${name} keeps herself between you and her ${many} ducklings, and quacks: hello, and that's near enough.`,
+    `${many[0].toUpperCase()}${many.slice(1)} ducklings bunch up behind the ${name}, peeping. She quacks once, and they settle.`,
+    `The ${name} turns her ${many} ducklings round in a little circle and quacks at you over their heads.`,
+  ], hash2(seed, k, 53));
+}
 export function critterLine(kind, name, me, seed, n = 0) {
   return pickOf(CRITTER_LINES[kind](name, me), hash2(seed, n, 47));
 }
@@ -160,7 +171,7 @@ export function promptFor(c) {
   if (c.kind === "shrine" && c.dream) return `Enter the dream of ${c.name}`;
   if (c.kind === "shrine" && c.wake) return `Wake ${c.name}`;
   if (c.kind === "shrine") return c.state === "asleep" ? `${c.name[0].toUpperCase()}${c.name.slice(1)} sleeps` : c.state === "resting" ? `${c.name[0].toUpperCase()}${c.name.slice(1)} rests` : `Touch ${c.name}`;
-  if (c.kind === "critter") return c.species === "bunny" ? `Pet the ${c.name}` : c.species === "frog" ? `Boop the ${c.name}` : c.species === "duck" ? `Quack at the ${c.name}` : `Whistle to the ${c.name}`;
+  if (c.kind === "critter") return c.species === "bunny" ? `Pet the ${c.name}` : c.species === "frog" ? `Boop the ${c.name}` : c.species === "duck" ? (c.brood ? `Quack at the ${c.name} and her ducklings` : `Quack at the ${c.name}`) : `Whistle to the ${c.name}`;
   if (c.kind === "shoal") return `Greet the shoal of ${c.name}`;
   if (c.kind === "coral") return `Brush the ${c.name}`;
   if (c.kind === "anemone") return "Visit the anemone";

@@ -2,7 +2,7 @@
 // kind. Where they are comes from critterlife.js (homes by biome, a day on the shared clock); what they do about you
 // is decided here, on this phone only: rush at one and it runs, touch one gently and it answers.
 import * as THREE from "three";
-import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep } from "./critterlife.js";
+import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, ducklingsAt, BROOD } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
@@ -13,7 +13,8 @@ const CALM_S = 20; // touched gently, it trusts you for a while
 const TOUCH_S = 1.1;
 const BODY = 0, ACCENT = 1, FIXED = 2;
 const DARK = [0.06, 0.05, 0.08], PINK = [1, 0.62, 0.7], BEAK = [1, 0.62, 0.15];
-const BREATH_RATE = { bunny: 5.5, frog: 2.6, bird: 7, duck: 4 }, BREATH_AMP = { bunny: 0.06, frog: 0.09, bird: 0.06, duck: 0.05 }; // radians a second; fraction
+const BREATH_RATE = { bunny: 5.5, frog: 2.6, bird: 7, duck: 4, duckling: 6 }, BREATH_AMP = { bunny: 0.06, frog: 0.09, bird: 0.06, duck: 0.05, duckling: 0.07 };
+const DUCKLINGS_MAX = 160; // room for every brood round you (at most 32 ducks, half of them mothers, eight each) // radians a second; fraction
 
 // ---- Shapes: forward is -z, feet at y = 0, about a metre long (scaled by each one's size) ----
 function shape(kind) {
@@ -60,6 +61,14 @@ function shape(kind) {
     tri([0, 0.24, 0.36], [-0.08, 0.36, 0.56], [0.08, 0.36, 0.56], ACCENT); // tail, tipped up
     tri([-0.2, 0.3, -0.12], [-0.2, 0.3, 0.26], [-0.6, 0.34, 0.12], ACCENT, [1, 1, 1], 1); // wings (fold along its back)
     tri([0.2, 0.3, -0.12], [0.6, 0.34, 0.12], [0.2, 0.3, 0.26], ACCENT, [1, 1, 1], 1);
+  } else if (kind === "duckling") {
+    // A ball of fluff with a big round head (the accent: its face and belly), a stub of a bill, no tail to speak of.
+    octa([0, 0.2, -0.36], [0, 0.22, 0.36], [0, 0.44, 0.02], [0, -0.02, 0], [-0.24, 0.2, 0], [0.24, 0.2, 0], ACCENT);
+    octa([0, 0.6, -0.48], [0, 0.62, -0.12], [0, 0.82, -0.3], [0, 0.4, -0.28], [-0.16, 0.6, -0.3], [0.16, 0.6, -0.3], ACCENT);
+    tri([0, 0.6, -0.48], [-0.05, 0.56, -0.47], [0, 0.56, -0.6], FIXED, BEAK); // bill
+    tri([0, 0.6, -0.48], [0, 0.56, -0.6], [0.05, 0.56, -0.47], FIXED, BEAK);
+    tri([-0.14, 0.66, -0.4], [-0.16, 0.7, -0.34], [-0.16, 0.63, -0.32], FIXED, DARK); // eyes
+    tri([0.14, 0.66, -0.4], [0.16, 0.63, -0.32], [0.16, 0.7, -0.34], FIXED, DARK);
   } else {
     octa([0, 0.36, -0.26], [0, 0.4, 0.22], [0, 0.52, -0.04], [0, 0.18, 0], [-0.14, 0.36, -0.02], [0.14, 0.36, -0.02], ACCENT);
     tri([0, 0.39, -0.25], [-0.03, 0.36, -0.25], [0, 0.35, -0.38], FIXED, BEAK); // beak
@@ -79,7 +88,7 @@ function shape(kind) {
 /** One kind's instanced mesh and its per-creature attributes (exported for previews). */
 export function critterMesh(kind) { return mesh(kind); }
 function mesh(kind) {
-  const max = KINDS[kind].max, geo = shape(kind);
+  const max = kind === "duckling" ? DUCKLINGS_MAX : KINDS[kind].max, geo = shape(kind);
   const colA = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), colB = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), flap = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
   geo.setAttribute("aColA", colA);
   geo.setAttribute("aColB", colB);
@@ -112,6 +121,8 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   const group = new THREE.Group();
   const meshes = Object.fromEntries(Object.keys(KINDS).map((k) => [k, mesh(k)]));
   for (const k of Object.keys(meshes)) group.add(meshes[k].m);
+  const ducklings = mesh("duckling"); // the broods behind their mothers, in the season (12-01)
+  group.add(ducklings.m);
   const local = new Map(); // key -> { startle: { t0, from, away } | null, back: { t0, from } | null, calmUntil, touchAt }
   let centre = null, all = [], frameT = 0, lastT = null, followKey = null; // followKey: the little bird, bunny, frog or duck following you, if any
   // Where a frog may go (11-28): "water" (a river or a lake), "bank" (dry ground by one), "dry" or "no" (the sea).
@@ -129,6 +140,26 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   function settle(x, z) {
     const ll = frame.toLatLon(x, z);
     all = Object.keys(KINDS).flatMap((k) => critterHomes(k, ll.lat, ll.lon, at));
+    // In the season, about half the mothers have a brood. Her trail starts as where her day took her these last 20 s
+    // (the shared clock, so everyone's line starts the same); from then on it's wherever she goes.
+    let di = 0;
+    for (const c of all) {
+      const b = c.kind === "duck" ? broodOf(c, ll.lat, frameT) : null;
+      if (!b || di + b.n > DUCKLINGS_MAX) continue;
+      c.brood = { ...b, i0: di, huddle: 0 };
+      c.trail = [];
+      for (let k = 0; k <= 80; k++) {
+        const p = idleAt(c, frameT - k * 0.25), last = c.trail[c.trail.length - 1];
+        if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.15) c.trail.push({ x: p.x, z: p.z });
+      }
+      for (let i = 0; i < b.n; i++) {
+        ducklings.colA.setXYZ(di + i, ...col.setHSL(...b.body).toArray());
+        ducklings.colB.setXYZ(di + i, ...col.setHSL(...b.accent).toArray());
+      }
+      di += b.n;
+    }
+    ducklings.m.count = di;
+    ducklings.colA.needsUpdate = ducklings.colB.needsUpdate = true;
     for (const k of Object.keys(meshes)) {
       const M = meshes[k], list = all.filter((c) => c.kind === k);
       list.forEach((c, i) => {
@@ -184,6 +215,24 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       }
     }
     return idle;
+  }
+
+  /** A mother's ducklings, in a line along her trail; bunched up close behind her while something big rushes near. */
+  function placeBrood(c, now, ground, flat, me, dt, t) {
+    const b = c.brood, tr = c.trail;
+    if (!now.flying && (!tr.length || Math.hypot(now.x - tr[0].x, now.z - tr[0].z) > 0.15)) tr.unshift({ x: now.x, z: now.z });
+    const keep = c.size * (BROOD.lead + BROOD.gap * b.n) + 6;
+    for (let i = 1, L = 0; i < tr.length; i++) { L += Math.hypot(tr[i].x - tr[i - 1].x, tr[i].z - tr[i - 1].z); if (L > keep) { tr.length = i + 1; break; } }
+    const scare = flat < 18 && me.speed > 6 && me.y - me.ground < 30 ? 1 : 0;
+    b.huddle += (scare - b.huddle) * Math.min(1, dt * (scare ? 4 : 0.6));
+    ducklingsAt({ x: now.x, z: now.z, yaw: now.yaw, size: c.size }, tr, b, t, b.huddle).forEach((d, i) => {
+      const y = (waterAt(d.x, d.z) ?? ground) + d.lift;
+      e.set(-d.pitch, d.yaw, 0);
+      q.setFromEuler(e);
+      const br = 1 + Math.sin(t * BREATH_RATE.duckling + i * 2.3) * BREATH_AMP.duckling * BREATH.animal;
+      sc.set(b.size / Math.sqrt(br), b.size * br, b.size / Math.sqrt(br));
+      ducklings.m.setMatrixAt(b.i0 + i, m4.compose(p3.set(d.x, y, d.z), q, sc));
+    });
   }
 
   return {
@@ -243,7 +292,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         const y = ground + now.lift;
         const dx = now.x - me.x, dz = now.z - me.z, flat = Math.hypot(dx, dz);
         const close = c.kind === "bird" ? Math.hypot(flat, y - me.y) < KINDS.bird.startle : flat < KINDS[c.kind].startle && me.y - me.ground < 30;
-        if (close && !followPose && me.speed > 10 && me.target !== c.key && !(s && (s.startle || s.calmUntil > t))) {
+        if (close && !followPose && !c.brood && me.speed > 10 && me.target !== c.key && !(s && (s.startle || s.calmUntil > t))) {
           if (!s) { s = { startle: null, back: null, calmUntil: 0, touchAt: -10 }; local.set(c.key, s); }
           const L = flat || 1;
           s.startle = { t0: clock, from: { x: now.x, z: now.z, lift: now.lift }, away: { x: dx / L, z: dz / L } };
@@ -271,7 +320,9 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         M.m.setMatrixAt(c.i, m4.compose(p3, q, sc));
         M.flap.setX(c.i, c.kind === "bird" || c.kind === "duck" ? (now.flying || age < TOUCH_S ? flap : -1) : 0); // -1: wings folded
         c.now = { x: now.x, y: y + lift, z: now.z, moving: now.moving, flying: now.flying, startled: !!(s && s.startle), following: !!followPose };
+        if (c.brood) placeBrood(c, now, ground, flat, me, dt, t);
       }
+      ducklings.m.instanceMatrix.needsUpdate = true;
       for (const k of Object.keys(meshes)) { meshes[k].m.instanceMatrix.needsUpdate = true; meshes[k].flap.needsUpdate = true; }
       return events;
     },
@@ -280,7 +331,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       const out = [];
       for (const c of all) {
         if (!c.now || c.now.startled || c.now.following || (c.kind === "bird" && !meshes.bird.m.visible)) continue; // a follower is beside you: not something to walk up to
-        if (Math.hypot(c.now.x - x, c.now.z - z) < r) out.push({ key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size });
+        if (Math.hypot(c.now.x - x, c.now.z - z) < r) out.push({ key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size, brood: c.brood ? c.brood.n : 0 });
       }
       return out;
     },
@@ -300,7 +351,8 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       // A frog comes along only from a bank (11-28: "a frog that hops along by the water").
       const where = c.kind === "frog" ? frogWhere(c.now.x, c.now.z) : null;
       // A duck comes along and paddles after you when you swim (11-30).
-      if (c.kind === "bird" || c.kind === "bunny" || c.kind === "duck" || (c.kind === "frog" && frogMayGo(where))) {
+      // A mother with a brood keeps to it (12-01): she quacks back, but doesn't come along.
+      if (c.kind === "bird" || c.kind === "bunny" || (c.kind === "duck" && !c.brood) || (c.kind === "frog" && frogMayGo(where))) {
         const old = followKey && followKey !== key ? local.get(followKey) : null, oc = old && all.find((q) => q.key === followKey);
         if (old && old.follow) { // the one following you before flies home, quietly
           const f = old.follow, idle = oc ? idleAt(oc, frameT, oc.perch) : f;
@@ -315,7 +367,8 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         followKey = key;
         following = true;
       }
-      return { key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size, following };
+      if (c.brood) c.brood.huddle = 1; // her ducklings paddle in close
+      return { key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size, following, brood: c.brood ? c.brood.n : 0 };
     },
     /** The little bird, bunny, frog or duck following you now: { key, kind, name, x, y, z, flying, waiting, swimming } or null. */
     get follower() {
@@ -323,7 +376,13 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       const f = c && local.get(c.key)?.follow;
       return c && c.now && c.now.following ? { key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, flying: c.now.flying, waiting: !!(f && f.waiting), swimming: c.kind === "duck" || !!(f && f.swim > 0.5) } : null;
     },
-    get counts() { return Object.fromEntries(Object.keys(meshes).map((k) => [k, meshes[k].m.count])); },
+    get counts() { return { ...Object.fromEntries(Object.keys(meshes).map((k) => [k, meshes[k].m.count])), duckling: ducklings.m.count }; },
+    /** The broods round you, for checks: [{ key, name, n, size, x, z, ducklings: [{ x, z }] }]. */
+    broods() {
+      const m = new THREE.Matrix4(), v = new THREE.Vector3();
+      return all.filter((c) => c.brood && c.now).map((c) => ({ key: c.key, name: c.name, n: c.brood.n, size: Math.round(c.brood.size * 100) / 100, x: c.now.x, y: c.now.y, z: c.now.z,
+        ducklings: Array.from({ length: c.brood.n }, (_, i) => { ducklings.m.getMatrixAt(c.brood.i0 + i, m); v.setFromMatrixPosition(m); return { x: v.x, y: v.y, z: v.z }; }) }));
+    },
     get clock() { return frameT; },
   };
 }

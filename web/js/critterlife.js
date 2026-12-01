@@ -466,3 +466,103 @@ export function paddleAlongStep(c, f, me, wet, dt, t) {
   const done = behind > P.lag ? (me.onWater ? "lost" : "shore") : Math.hypot(f.x - c.x, f.z - c.z) > P.leash ? "home" : t - f.t0 > P.s ? "tired" : null;
   return { pose, done, song, dabble };
 }
+
+// ---- Ducklings behind their mother, in the breeding season (12-01, overnight) ----
+// The small creatures' "Next, maybe": "ducklings in a line behind a mother duck in spring". When it's the season where
+// a duck lives, about half the mothers have a brood: three to eight ducklings that paddle in a line behind her, along
+// the way she went, the way real ducklings do. The season comes from the latitude and the real date (the shared clock),
+// so everyone sees the same broods: northern lakes in late spring and early summer, southern ones half a year on, and
+// in the tropics, where ducks breed with the rains, each mother on her own time of year. Through the season the
+// ducklings grow, and a brood thins a little. A mother with a brood keeps to it: she doesn't fly off when rushed, and
+// doesn't come along with you. The line is drawn from her trail (critters.js keeps it), so it follows wherever she goes.
+
+/** start: the day of the year the first broods hatch at the equator's edge, later by perLat days a degree poleward;
+ * days: how long there are ducklings about; mothers: the share of ducks with a brood in season; tropics: within this
+ * many degrees of the equator, each mother has her own season; n: ducklings in a brood, early on; size: a duckling's
+ * size as a share of its mother's, from hatching to the season's end; gap: metres between ducklings, as a share of the
+ * mother's size; lead: the first one's distance behind her middle, likewise. */
+export const BROOD = { start: 75, perLat: 0.9, days: 80, mothers: 0.5, tropics: 23, n: [3, 8], size: [0.36, 0.56], gap: 0.5, lead: 0.72 };
+export const DUCKLING_TRIANGLES = 20;
+const DAY = 86400, YEAR = 365.2422 * DAY;
+
+/**
+ * How far into its brood's season a duck is: { u (0 hatching .. 1 the season's end), year (which season, for
+ * choosing mothers) } or null out of season. lat: where it lives; unix: seconds (the shared clock); seed: the duck's
+ * (only the tropics use it).
+ */
+export function broodSeason(lat, unix, seed = 0) {
+  const a = Math.abs(lat);
+  const start = a < BROOD.tropics ? unit(hash2(Math.floor(seed * 1e6), 0, 211)) * 365.2422 : BROOD.start + BROOD.perLat * a + (lat < 0 ? 182.6 : 0);
+  const d = (unix - start * DAY) / YEAR, year = Math.floor(d), u = ((d - year) * 365.2422) / BROOD.days;
+  return u < 1 ? { u, year } : null;
+}
+
+/** Duckling colours by the mother's kind: [body hsl, accent (face and belly) hsl]. Most are brown and yellow. */
+const DUCKLING_LOOKS = {
+  "little grebe": [[0.0, 0.0, 0.16], [0.03, 0.55, 0.62]],
+  eider: [[0.07, 0.25, 0.24], [0.08, 0.12, 0.55]],
+  goldeneye: [[0.07, 0.18, 0.2], [0.0, 0.0, 0.9]],
+  "whistling duck": [[0.08, 0.3, 0.2], [0.13, 0.6, 0.72]],
+};
+const DUCKLING_DEFAULT = [[0.11, 0.5, 0.45], [0.14, 0.9, 0.66]];
+
+/**
+ * A duck's brood now, or null: { n, size (a duckling's, m), body, accent }. c: a duck from critterHomes; lat: where;
+ * unix: the shared clock. The same on every phone.
+ */
+export function broodOf(c, lat, unix) {
+  if (c.kind !== "duck") return null;
+  const s = broodSeason(lat, unix, c.seed);
+  if (!s) return null;
+  const g = hash2(Math.floor(c.seed * 1e6), s.year, 223);
+  if (Math.abs(lat) >= BROOD.tropics && unit(g) >= BROOD.mothers) return null; // in the tropics, every mother in her season
+  const n0 = BROOD.n[0] + Math.floor(unit(g, 5) * (BROOD.n[1] - BROOD.n[0] + 1));
+  const n = Math.max(2, Math.round(n0 * (1 - 0.35 * s.u))); // a brood thins a little through the season
+  const [body, accent] = DUCKLING_LOOKS[c.name] ?? DUCKLING_DEFAULT;
+  return { n, size: c.size * (BROOD.size[0] + (BROOD.size[1] - BROOD.size[0]) * s.u), body, accent };
+}
+
+/**
+ * Points along a trail, each `gaps[i]` metres further back: [{ x, z, yaw }] (yaw: facing along the trail toward the
+ * mother, 0 = facing -z). trail: [{ x, z }], newest (the mother) first. Past the trail's end the line runs straight on
+ * back the way it was going, or, with no trail at all, straight behind the mother's yaw.
+ */
+export function lineBehind(trail, yaw, gaps) {
+  const out = [];
+  let i = 0, along = 0, want = 0; // along: distance from trail[0] to trail[i]
+  for (const gap of gaps) {
+    want += gap;
+    while (i + 1 < trail.length && along + Math.hypot(trail[i + 1].x - trail[i].x, trail[i + 1].z - trail[i].z) < want) {
+      along += Math.hypot(trail[i + 1].x - trail[i].x, trail[i + 1].z - trail[i].z);
+      i++;
+    }
+    const a = trail[i];
+    let dx, dz, k; // the direction back from a, and how far along it
+    if (i + 1 < trail.length) {
+      const b = trail[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      dx = (b.x - a.x) / L; dz = (b.z - a.z) / L; k = want - along;
+    } else {
+      const p = i > 0 ? trail[i - 1] : null, L = p ? Math.hypot(a.x - p.x, a.z - p.z) : 0;
+      if (L > 1e-6) { dx = (a.x - p.x) / L; dz = (a.z - p.z) / L; } else { dx = Math.sin(yaw); dz = Math.cos(yaw); }
+      k = want - along;
+    }
+    out.push({ x: a.x + dx * k, z: a.z + dz * k, yaw: Math.atan2(dx, dz) });
+  }
+  return out;
+}
+
+/**
+ * Where each duckling is: [{ x, z, yaw, lift, pitch }]. mother: { x, z, yaw, size }; trail: as lineBehind (her
+ * trail, newest first); brood: from broodOf; t: seconds; huddle: 0 .. 1 (1: bunched up close behind her, as when
+ * something big rushes near). Each paddles a little from side to side and bobs, and now and then one dabbles.
+ */
+export function ducklingsAt(mother, trail, brood, t, huddle = 0) {
+  const gap = mother.size * BROOD.gap * (1 - 0.45 * huddle), lead = mother.size * BROOD.lead * (1 - 0.3 * huddle);
+  const gaps = Array.from({ length: brood.n }, (_, i) => (i === 0 ? lead : gap));
+  return lineBehind(trail.length ? trail : [mother], mother.yaw, gaps).map((p, i) => {
+    const ph = i * 1.7 + mother.size * 13, sway = 0.12 * mother.size * Math.sin(t * 1.3 + ph) * (1 - 0.6 * huddle);
+    const sx = Math.cos(p.yaw), sz = -Math.sin(p.yaw); // to its side
+    const dab = Math.max(0, Math.sin(t * 0.7 + ph * 2.1)) ** 16;
+    return { x: p.x + sx * sway, z: p.z + sz * sway, yaw: p.yaw + 0.25 * Math.sin(t * 1.3 + ph + 1), lift: 0.03 * (1 + Math.sin(t * 5 + ph)), pitch: 1.0 * dab };
+  });
+}
