@@ -604,8 +604,33 @@ Jason: "Maybe we could add small creatures? Bunnies and frogs and little birds".
   Pixel 7): Lake Taupo (-38.8, 175.9) on the real date, 41 ducklings among 32 ducks, a mandarin duck with six; and Lake
   Geneva (46.43, 6.62) with the browser's clock set to 20 May 2027, 53 ducklings, a mallard with five in a line, the
   prompt and the quack; no page errors. `__dream.broods()` lists the broods near you with where each duckling is.
-- **Next, maybe:** frog spawn and tadpoles in the shallows in spring; a mother duck who leads her brood away from you
-  across the water (now they only bunch up).
+- **Frog spawn and tadpoles in the shallows (built 12-02, overnight; `SPAWN`, `spawnSeason`, `spawnOf`, `shallowsNear`,
+  `clumpsAt`, `tadpolesAt` in `critterlife.js`).** From this section's "Next, maybe": "frog spawn and tadpoles in the
+  shallows in spring". **In the season where it lives,** about two in three frogs whose home is by a river or a lake
+  (the same "near the water" that draws frogs there, 11-19) have spawn in the shallows nearest home: one to three clumps
+  of jelly a step in from the edge, a black dot for each egg. The season is computed from the latitude and the real date
+  (the shared clock), so everyone sees the same spawn: laid on day −70 + 2.6 a degree of latitude (early March at 52° N,
+  late February on Lake Geneva, late March at 60°), half a year later in the south, and over 110 days later; within 23° of
+  the equator each frog has its own time of year (with the rains: about a fifth of the frogs by the water have spawn or
+  tadpoles on any day). The spawn floats 18 days; from day 12 six to fourteen tadpoles wriggle about the spot (darting to a
+  new place, resting with their tails going, each on its own rhythm), growing from 0.6 to 1.05 m (dream-sized) and
+  thinning by up to two fifths by the end; from day 70 the log says they have back legs. **What they do about you is
+  local:** rush past within 9 m and they scatter wide in a flick of tails, then drift back; keep still within 8 m for 3 s
+  and they come wriggling up to you (as close as the water lets them) and stay while you do ("You keep still. The tadpoles
+  come and nibble at Nyo's toes."). "(E) Look at the frog spawn" / "Watch the tadpoles" brings them up too, with a few
+  bubbles. Words by stage: fresh spawn, eggs turned to "commas", tadpoles, tadpoles with legs. Nothing stored or sent; no
+  new data, records, lexicons or scopes. A clump is 22 triangles (up to 60), a tadpole 12 (up to 240). Tests: 5 (the
+  season north, south, poleward, in the tropics; two in three frogs by the water and only those, the same on every phone,
+  spawn then tadpoles that grow, get legs and thin, gone by summer; the shallows nearest a point and the clumps round it;
+  tadpoles darting and resting within their ring with no jumps; words and prompts). Headless (desktop and Pixel 7) on the
+  Rhine at Cologne (50.94, 6.97, then 320 m to the bank) with the browser's clock at 12 March 2027 (three clumps, the
+  "commas" line), 15 April and 20 April 2027 (eleven tadpoles; a look, and keeping still brought them to Nyo's feet); no
+  page errors. `__dream.ponds()` lists the spawn and tadpoles near you.
+  - **Not true to life, on purpose:** real frogs leave spawn in still water (ponds, ditches), not big rivers, and our
+    southern season (spring, ending about 19 November at 39° S) misses December. There are no ponds in the world's data,
+    so the shallows of the nearest river or lake stand in.
+- **Next, maybe:** a mother duck who leads her brood away from you across the water (now they only bunch up); froglets
+  climbing out onto the bank at the end of the tadpoles' season.
 
 ### Under the sea: shoals and kelp (built 11-19, overnight)
 On the list since the first nights ("maybe kelp and fish underwater"): a sea-born creature dives into an empty sea, with

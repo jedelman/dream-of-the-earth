@@ -59,6 +59,19 @@ export function broodLine(name, n, me, seed, k = 0) {
     `The ${name} turns her ${many} ducklings round in a little circle and quacks at you over their heads.`,
   ], hash2(seed, k, 53));
 }
+// Frog spawn and tadpoles in the shallows (12-02). what: "look" (you looked: they come to you), "still" (you kept still by
+// them and they came), "scatter" (a rush sent them darting).
+export function spawnLine(sp, me, seed, k = 0, what = "look") {
+  const many = COUNT[sp.n] ?? "a crowd of";
+  if (what === "scatter") return pickOf(["The tadpoles scatter in a flick of tails.", "Tadpoles dart off every way, then drift back."], hash2(seed, k, 59));
+  if (what === "still") return pickOf([`You keep still. The tadpoles come and nibble at ${me}'s toes.`, `Keep still, and ${many} tadpoles come wriggling round ${me}.`], hash2(seed, k, 61));
+  if (sp.name === "frog spawn") return sp.egg < 0.5
+    ? pickOf(["Frog spawn: a clump of jelly in the shallows, a black dot for each egg.", "Frog spawn floats in the shallows, cool and wobbly. Every dot is a tadpole to be."], hash2(seed, k, 67))
+    : pickOf(["The frog spawn's dots have grown into commas. Something in there twitches.", "In the jelly the eggs are little curled tadpoles now. Any day."], hash2(seed, k, 67));
+  return sp.legs
+    ? pickOf([`${many[0].toUpperCase()}${many.slice(1)} tadpoles come wriggling up to ${me}. Some have back legs now.`, `The tadpoles crowd round. The biggest have little back legs, nearly frogs.`], hash2(seed, k, 71))
+    : pickOf([`${many[0].toUpperCase()}${many.slice(1)} tadpoles come wriggling up to look at ${me}.`, `The tadpoles crowd round ${me}, all tails, then go back to nibbling the weed.`], hash2(seed, k, 71));
+}
 export function critterLine(kind, name, me, seed, n = 0) {
   return pickOf(CRITTER_LINES[kind](name, me), hash2(seed, n, 47));
 }
@@ -171,6 +184,7 @@ export function promptFor(c) {
   if (c.kind === "shrine" && c.dream) return `Enter the dream of ${c.name}`;
   if (c.kind === "shrine" && c.wake) return `Wake ${c.name}`;
   if (c.kind === "shrine") return c.state === "asleep" ? `${c.name[0].toUpperCase()}${c.name.slice(1)} sleeps` : c.state === "resting" ? `${c.name[0].toUpperCase()}${c.name.slice(1)} rests` : `Touch ${c.name}`;
+  if (c.kind === "critter" && c.species === "spawn") return c.name === "frog spawn" ? "Look at the frog spawn" : "Watch the tadpoles";
   if (c.kind === "critter") return c.species === "bunny" ? `Pet the ${c.name}` : c.species === "frog" ? `Boop the ${c.name}` : c.species === "duck" ? (c.brood ? `Quack at the ${c.name} and her ducklings` : `Quack at the ${c.name}`) : `Whistle to the ${c.name}`;
   if (c.kind === "shoal") return `Greet the shoal of ${c.name}`;
   if (c.kind === "coral") return `Brush the ${c.name}`;

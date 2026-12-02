@@ -2,7 +2,7 @@
 // kind. Where they are comes from critterlife.js (homes by biome, a day on the shared clock); what they do about you
 // is decided here, on this phone only: rush at one and it runs, touch one gently and it answers.
 import * as THREE from "three";
-import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, ducklingsAt, BROOD } from "./critterlife.js";
+import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
@@ -14,6 +14,8 @@ const TOUCH_S = 1.1;
 const BODY = 0, ACCENT = 1, FIXED = 2;
 const DARK = [0.06, 0.05, 0.08], PINK = [1, 0.62, 0.7], BEAK = [1, 0.62, 0.15];
 const BREATH_RATE = { bunny: 5.5, frog: 2.6, bird: 7, duck: 4, duckling: 6 }, BREATH_AMP = { bunny: 0.06, frog: 0.09, bird: 0.06, duck: 0.05, duckling: 0.07 };
+const SPAWN_MAX = 60, TADPOLES_MAX = 240; // spawn and tadpoles in the shallows (12-02): at most 40 frogs, three clumps or fourteen tadpoles each, but only those by the water and in season
+const JELLY = [0.62, 0.72, 0.6], GATHER_S = 9;
 const DUCKLINGS_MAX = 160; // room for every brood round you (at most 32 ducks, half of them mothers, eight each) // radians a second; fraction
 
 // ---- Shapes: forward is -z, feet at y = 0, about a metre long (scaled by each one's size) ----
@@ -69,6 +71,21 @@ function shape(kind) {
     tri([0, 0.6, -0.48], [0, 0.56, -0.6], [0.05, 0.56, -0.47], FIXED, BEAK);
     tri([-0.14, 0.66, -0.4], [-0.16, 0.7, -0.34], [-0.16, 0.63, -0.32], FIXED, DARK); // eyes
     tri([0.14, 0.66, -0.4], [0.16, 0.63, -0.32], [0.16, 0.7, -0.34], FIXED, DARK);
+  } else if (kind === "spawn") {
+    // A clump of frog spawn: two lumps of jelly floating together, a black dot for each egg on top.
+    octa([0, 0.08, -0.5], [0, 0.08, 0.45], [0, 0.22, 0], [0, -0.06, 0], [-0.5, 0.08, 0], [0.5, 0.08, 0], BODY, FIXED, JELLY);
+    octa([0.25, 0.07, -0.1], [0.25, 0.07, 0.6], [0.3, 0.19, 0.25], [0.25, -0.05, 0.25], [-0.08, 0.07, 0.25], [0.6, 0.07, 0.25], BODY, FIXED, JELLY);
+    for (const [x, z] of [[-0.12, -0.1], [0.1, -0.2], [0.02, 0.12], [-0.22, 0.1], [0.3, 0.3], [0.38, 0.14]]) {
+      const y = (x > 0.2 ? 0.19 - 0.24 * Math.hypot(x - 0.3, z - 0.25) : 0.22 - 0.28 * Math.hypot(x, z)) + 0.02;
+      tri([x - 0.04, y, z + 0.03], [x + 0.04, y, z + 0.03], [x, y, z - 0.045], FIXED, DARK);
+    }
+  } else if (kind === "tadpole") {
+    // A round head and body in one, and a tail fin (the whole of it wriggles).
+    octa([0, 0.1, -0.5], [0, 0.1, 0], [0, 0.22, -0.22], [0, -0.01, -0.22], [-0.2, 0.1, -0.22], [0.2, 0.1, -0.22], ACCENT);
+    tri([0, 0.17, -0.05], [0, 0.03, -0.05], [0, 0.12, 0.3]);
+    tri([0, 0.17, 0.25], [0, 0.12, 0.3], [0, 0.04, 0.28]);
+    tri([0, 0.12, 0.3], [0, 0.03, -0.05], [0, 0.04, 0.28]);
+    tri([0, 0.12, 0.3], [0, 0.14, 0.55], [0, 0.09, 0.55]);
   } else {
     octa([0, 0.36, -0.26], [0, 0.4, 0.22], [0, 0.52, -0.04], [0, 0.18, 0], [-0.14, 0.36, -0.02], [0.14, 0.36, -0.02], ACCENT);
     tri([0, 0.39, -0.25], [-0.03, 0.36, -0.25], [0, 0.35, -0.38], FIXED, BEAK); // beak
@@ -88,7 +105,7 @@ function shape(kind) {
 /** One kind's instanced mesh and its per-creature attributes (exported for previews). */
 export function critterMesh(kind) { return mesh(kind); }
 function mesh(kind) {
-  const max = kind === "duckling" ? DUCKLINGS_MAX : KINDS[kind].max, geo = shape(kind);
+  const max = kind === "duckling" ? DUCKLINGS_MAX : kind === "spawn" ? SPAWN_MAX : kind === "tadpole" ? TADPOLES_MAX : KINDS[kind].max, geo = shape(kind);
   const colA = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), colB = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3), flap = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
   geo.setAttribute("aColA", colA);
   geo.setAttribute("aColB", colB);
@@ -123,6 +140,9 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   for (const k of Object.keys(meshes)) group.add(meshes[k].m);
   const ducklings = mesh("duckling"); // the broods behind their mothers, in the season (12-01)
   group.add(ducklings.m);
+  const jelly = mesh("spawn"), tadpoles = mesh("tadpole"); // frog spawn and tadpoles in the shallows, in the season (12-02)
+  group.add(jelly.m, tadpoles.m);
+  let ponds = []; // [{ key, frog, sp, site, w (the water's top), clumps, c0, t0, centre, ring, scatterAt, gatherUntil, still }]
   const local = new Map(); // key -> { startle: { t0, from, away } | null, back: { t0, from } | null, calmUntil, touchAt }
   let centre = null, all = [], frameT = 0, lastT = null, followKey = null; // followKey: the little bird, bunny, frog or duck following you, if any
   // Where a frog may go (11-28): "water" (a river or a lake), "bank" (dry ground by one), "dry" or "no" (the sea).
@@ -159,6 +179,25 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       di += b.n;
     }
     ducklings.m.count = di;
+    // By about two in three frogs that live by the water, in their season: spawn, then tadpoles, in the nearest shallows.
+    ponds = [];
+    let ci = 0, ti = 0;
+    for (const c of all) {
+      const sp = c.kind === "frog" && terrain.wet ? spawnOf(c, ll.lat, frameT) : null;
+      if (!sp || ci + sp.clumps > SPAWN_MAX || ti + sp.n > TADPOLES_MAX) continue;
+      const site = shallowsNear(c.x, c.z, terrain.wet);
+      if (!site) continue;
+      const w = waterAt(site.x, site.z) ?? Math.max(0, terrain.heightAt(site.x, site.z));
+      const pond = { key: `spawn${c.key}`, frog: c, sp, site, w, clumps: clumpsAt(site, sp.clumps, c.seed), c0: ci, t0: ti, centre: { ...site }, ring: SPAWN.ring, scatterAt: -99, gatherUntil: -99, still: 0, cameTo: false };
+      for (let i = 0; i < sp.n; i++) {
+        tadpoles.colA.setXYZ(ti + i, ...col.setHSL(sp.toad ? 0.07 : 0.1, 0.3, 0.1).toArray());
+        tadpoles.colB.setXYZ(ti + i, ...col.setHSL(0.11, 0.35, sp.legs ? 0.38 : 0.28).toArray());
+      }
+      ci += sp.clumps; ti += sp.n;
+      ponds.push(pond);
+    }
+    jelly.m.count = ci; tadpoles.m.count = ti;
+    tadpoles.colA.needsUpdate = tadpoles.colB.needsUpdate = true;
     ducklings.colA.needsUpdate = ducklings.colB.needsUpdate = true;
     for (const k of Object.keys(meshes)) {
       const M = meshes[k], list = all.filter((c) => c.kind === k);
@@ -233,6 +272,50 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       sc.set(b.size / Math.sqrt(br), b.size * br, b.size / Math.sqrt(br));
       ducklings.m.setMatrixAt(b.i0 + i, m4.compose(p3.set(d.x, y, d.z), q, sc));
     });
+  }
+
+  /** The water's surface near a pond's spot (its spot's, where there's none). */
+  const pondTop = (pd, x, z) => waterAt(x, z) ?? pd.w;
+  /** Where tadpoles come to you: toward you from their spot, but kept in the water. */
+  function gatherPoint(pd, me) {
+    const dx = me.x - pd.site.x, dz = me.z - pd.site.z, L = Math.hypot(dx, dz) || 1;
+    for (let k = Math.min(L - 1, 4); k > 0.3; k *= 0.5) {
+      const x = pd.site.x + (dx / L) * k, z = pd.site.z + (dz / L) * k;
+      if (terrain.wet(x, z)) return { x, z };
+    }
+    return { ...pd.site };
+  }
+  /** A pond's spawn and tadpoles: a rush near sends them darting off; keep still by them (or look) and they come to you. */
+  function placePond(pd, me, dt, t, events) {
+    const sp = pd.sp, flat = Math.hypot(me.x - pd.site.x, me.z - pd.site.z), above = me.y - pd.w;
+    if (sp.n) {
+      if (flat < SPAWN.scatter && me.speed > 6 && above < 8 && t - pd.scatterAt > 4) { pd.scatterAt = t; pd.gatherUntil = -99; pd.still = 0; events.push({ c: pondOut(pd), what: "scatter" }); }
+      if (flat < 8 && me.speed < 0.6 && above < 8) pd.still += dt; else { pd.still = 0; pd.cameTo = false; }
+      if (pd.still > SPAWN.still && !pd.cameTo && t - pd.scatterAt > 4) { pd.cameTo = true; pd.gatherUntil = t + GATHER_S; events.push({ c: pondOut(pd), what: "nibble" }); }
+      if (pd.cameTo && pd.still > SPAWN.still) pd.gatherUntil = Math.max(pd.gatherUntil, t + 1); // they stay while you keep still
+      const scattered = t - pd.scatterAt < 2.5, gathering = t < pd.gatherUntil;
+      const want = gathering ? gatherPoint(pd, me) : pd.site, wantRing = scattered ? SPAWN.ring * 2.6 : gathering ? 1.4 : SPAWN.ring;
+      const k = Math.min(1, dt * (scattered ? 6 : 1.2));
+      pd.centre.x += (want.x - pd.centre.x) * k; pd.centre.z += (want.z - pd.centre.z) * k; pd.ring += (wantRing - pd.ring) * k;
+      tadpolesAt(pd.centre, pd.ring, sp.n, pd.frog.seed, t * (scattered ? 1.8 : 1)).forEach((d, i) => {
+        e.set(0, d.yaw + d.wag, 0);
+        q.setFromEuler(e);
+        sc.set(sp.size, sp.size, sp.size);
+        tadpoles.m.setMatrixAt(pd.t0 + i, m4.compose(p3.set(d.x, pondTop(pd, d.x, d.z) - 0.12 * sp.size, d.z), q, sc));
+      });
+    }
+    pd.clumps.forEach((cl, i) => { // floating, a slow wobble
+      const wob = 1 + 0.05 * Math.sin(t * 1.3 + i * 2 + pd.frog.seed * 30) * BREATH.animal, s = 1.35 * (1 + 0.15 * sp.egg);
+      e.set(0, cl.yaw, 0);
+      q.setFromEuler(e);
+      sc.set(s * wob, s / wob, s * wob);
+      jelly.m.setMatrixAt(pd.c0 + i, m4.compose(p3.set(cl.x, pondTop(pd, cl.x, cl.z) - 0.02, cl.z), q, sc));
+    });
+  }
+  /** A pond as something to look at: { key, kind: "spawn", name, x, y, z, size, ... }. */
+  function pondOut(pd) {
+    const at = pd.sp.n ? pd.centre : pd.site;
+    return { key: pd.key, kind: "spawn", name: pd.sp.name, x: at.x, y: pondTop(pd, at.x, at.z), z: at.z, size: 1, n: pd.sp.n, clumps: pd.sp.clumps, egg: pd.sp.egg, legs: pd.sp.legs, brood: 0 };
   }
 
   return {
@@ -322,6 +405,8 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         c.now = { x: now.x, y: y + lift, z: now.z, moving: now.moving, flying: now.flying, startled: !!(s && s.startle), following: !!followPose };
         if (c.brood) placeBrood(c, now, ground, flat, me, dt, t);
       }
+      for (const pd of ponds) placePond(pd, me, dt, t, events);
+      jelly.m.instanceMatrix.needsUpdate = tadpoles.m.instanceMatrix.needsUpdate = true;
       ducklings.m.instanceMatrix.needsUpdate = true;
       for (const k of Object.keys(meshes)) { meshes[k].m.instanceMatrix.needsUpdate = true; meshes[k].flap.needsUpdate = true; }
       return events;
@@ -333,12 +418,18 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         if (!c.now || c.now.startled || c.now.following || (c.kind === "bird" && !meshes.bird.m.visible)) continue; // a follower is beside you: not something to walk up to
         if (Math.hypot(c.now.x - x, c.now.z - z) < r) out.push({ key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size, brood: c.brood ? c.brood.n : 0 });
       }
+      for (const pd of ponds) if (Math.hypot(pd.site.x - x, pd.site.z - z) < r) out.push(pondOut(pd));
       return out;
     },
     /** All of them, for a tap to find one: [{ key, kind, name, x, y, z, size }]. */
     all() { return this.near(0, 0, Infinity); },
     /** Touched gently: it answers, and trusts you for a while. Returns it, or null if it's gone. */
     touch(key, t) {
+      const pd = ponds.find((q) => q.key === key);
+      if (pd) { // looked at: tadpoles come wriggling up to you (spawn just floats)
+        if (pd.sp.n) { pd.gatherUntil = t + GATHER_S; pd.scatterAt = -99; }
+        return { ...pondOut(pd), following: false };
+      }
       const c = all.find((q) => q.key === key);
       if (!c || !c.now) return null;
       let s = local.get(key);
@@ -376,7 +467,13 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       const f = c && local.get(c.key)?.follow;
       return c && c.now && c.now.following ? { key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, flying: c.now.flying, waiting: !!(f && f.waiting), swimming: c.kind === "duck" || !!(f && f.swim > 0.5) } : null;
     },
-    get counts() { return { ...Object.fromEntries(Object.keys(meshes).map((k) => [k, meshes[k].m.count])), duckling: ducklings.m.count }; },
+    get counts() { return { ...Object.fromEntries(Object.keys(meshes).map((k) => [k, meshes[k].m.count])), duckling: ducklings.m.count, spawn: jelly.m.count, tadpole: tadpoles.m.count }; },
+    /** The spawn and tadpoles round you, for checks: [{ key, name, n, clumps, x, y, z, frog, tadpoles: [{ x, y, z }] }]. */
+    ponds() {
+      const m = new THREE.Matrix4(), v = new THREE.Vector3();
+      return ponds.map((pd) => ({ ...pondOut(pd), day: Math.round(pd.sp.day), frog: pd.frog.name, site: { ...pd.site },
+        tadpoles: Array.from({ length: pd.sp.n }, (_, i) => { tadpoles.m.getMatrixAt(pd.t0 + i, m); v.setFromMatrixPosition(m); return { x: v.x, y: v.y, z: v.z }; }) }));
+    },
     /** The broods round you, for checks: [{ key, name, n, size, x, z, ducklings: [{ x, z }] }]. */
     broods() {
       const m = new THREE.Matrix4(), v = new THREE.Vector3();
