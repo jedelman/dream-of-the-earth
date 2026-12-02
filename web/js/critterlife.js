@@ -84,7 +84,9 @@ export function critterHomes(kind, lat, lon, at) {
     if (kind === "frog" && s.h > 1200) continue; // not up a mountain
     const g = hash2(c.h, 5);
     const [name, body, accent] = LOOKS[kind](s.biomeId, unit(g, 3));
-    out.push({ kind, x: s.p.x, z: s.p.z, h: kind === "duck" ? s.waterY : s.h, seed: unit(c.h, 12), size: K.size[0] + (K.size[1] - K.size[0]) * unit(g, 17), name, body, accent, key: `${kind}${c.h}` });
+    const home = { kind, x: s.p.x, z: s.p.z, h: kind === "duck" ? s.waterY : s.h, seed: unit(c.h, 12), size: K.size[0] + (K.size[1] - K.size[0]) * unit(g, 17), name, body, accent, key: `${kind}${c.h}` };
+    if (kind === "frog" && s.byWater) home.byWater = true; // may leave spawn in the shallows, in its season (12-02)
+    out.push(home);
     if (out.length >= K.max) break;
   }
   return out;
@@ -565,4 +567,95 @@ export function ducklingsAt(mother, trail, brood, t, huddle = 0) {
     const dab = Math.max(0, Math.sin(t * 0.7 + ph * 2.1)) ** 16;
     return { x: p.x + sx * sway, z: p.z + sz * sway, yaw: p.yaw + 0.25 * Math.sin(t * 1.3 + ph + 1), lift: 0.03 * (1 + Math.sin(t * 5 + ph)), pitch: 1.0 * dab };
   });
+}
+
+// ---- Frog spawn and tadpoles in the shallows (12-02, overnight) ----
+// The ducklings' "Next, maybe": "frog spawn and tadpoles in the shallows in spring". In the season, by about two in three
+// frogs that live by a river or a lake there's a clump or two of spawn floating in the shallows nearest their home: jelly
+// with a black dot for each egg. After a couple of weeks the eggs hatch and a little crowd of tadpoles wriggles about the
+// same spot, darting and resting, for the rest of the season; late on they have back legs. All of it from the latitude,
+// the real date and the frog's seed, so everyone sees the same spawn in the same shallows.
+
+/** start: the day of the year the first spawn is laid at the equator's edge, plus perLat days a degree poleward (early
+ * March at 52 deg N, late March at 60); days: how long there's spawn or tadpoles; eggs: days the spawn floats before it's
+ * gone; hatch: the day the first tadpoles wriggle out; legs: the day back legs show; chance: the share of frogs by the
+ * water with spawn; tropics: within this many degrees, each frog's own time of year (with the rains); clumps, n: clumps
+ * of spawn and tadpoles at a spot; size: a tadpole's length (m, dream-sized) from hatching to the end; ring: how far (m)
+ * they roam from their spot; scatter: how near (m) a rush sends them darting; still: seconds you keep still nearby
+ * before they come to you. */
+export const SPAWN = { start: -70, perLat: 2.6, days: 110, eggs: 18, hatch: 12, legs: 70, chance: 0.65, tropics: 23, clumps: [1, 3], n: [6, 14], size: [0.6, 1.05], ring: 2.6, scatter: 9, still: 3 };
+export const SPAWN_TRIANGLES = 22, TADPOLE_TRIANGLES = 12;
+
+/** How far into its season a frog's spawn is: { day (0 laid .. SPAWN.days), year } or null out of season. */
+export function spawnSeason(lat, unix, seed = 0) {
+  const a = Math.abs(lat);
+  const start = a < SPAWN.tropics ? unit(hash2(Math.floor(seed * 1e6), 0, 233)) * 365.2422 : SPAWN.start + SPAWN.perLat * a + (lat < 0 ? 182.6 : 0);
+  const d = (unix - start * DAY) / YEAR, year = Math.floor(d), day = (d - year) * 365.2422;
+  return day < SPAWN.days ? { day, year } : null;
+}
+
+/**
+ * A frog's spawn now, or null: { clumps (of spawn still floating, 0 once hatched), egg (0 laid .. 1 hatching: the dots
+ * turn to commas), n (tadpoles, 0 before they hatch), size (a tadpole's, m), legs (back legs showing), name ("frog spawn"
+ * or "tadpoles"), toad }. c: a frog from critterHomes that lives by the water; lat; unix: the shared clock.
+ */
+export function spawnOf(c, lat, unix) {
+  if (c.kind !== "frog" || !c.byWater) return null;
+  const s = spawnSeason(lat, unix, c.seed);
+  if (!s) return null;
+  const g = hash2(Math.floor(c.seed * 1e6), s.year, 239);
+  if (unit(g) >= SPAWN.chance) return null;
+  const k = SPAWN.clumps[0] + Math.floor(unit(g, 5) * (SPAWN.clumps[1] - SPAWN.clumps[0] + 1));
+  const clumps = s.day < SPAWN.eggs ? k : 0, hatched = s.day >= SPAWN.hatch;
+  const u = hatched ? (s.day - SPAWN.hatch) / (SPAWN.days - SPAWN.hatch) : 0;
+  const n0 = SPAWN.n[0] + Math.floor(unit(g, 9) * (SPAWN.n[1] - SPAWN.n[0] + 1));
+  const n = hatched ? Math.max(3, Math.round(n0 * (1 - 0.4 * u))) : 0; // fewer as the season goes (herons, fish, froglets leaving)
+  return { clumps, egg: Math.min(1, s.day / SPAWN.hatch), n, size: SPAWN.size[0] + (SPAWN.size[1] - SPAWN.size[0]) * u, legs: s.day >= SPAWN.legs, name: n ? "tadpoles" : "frog spawn", toad: c.name === "toad", day: s.day };
+}
+
+/**
+ * The shallows nearest a point: { x, z } a little way into the nearest river or lake within reach (m), or null.
+ * wet(x, z): true on a river or lake. Looks along 16 bearings, a metre and a half at a time.
+ */
+export function shallowsNear(x, z, wet, reach = 36) {
+  let best = null;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+    for (let d = 0; d <= reach && (!best || d < best.d); d += 1.5) {
+      if (!wet(x + dx * d, z + dz * d)) continue;
+      best = { d, dx, dz };
+      break;
+    }
+  }
+  if (!best) return null;
+  const inner = best.d + 1.5; // a step in from the edge, if it's still water there
+  const k = wet(x + best.dx * inner, z + best.dz * inner) ? inner : best.d;
+  return { x: x + best.dx * k, z: z + best.dz * k };
+}
+
+/** Where each clump of spawn floats, round its spot: [{ x, z, yaw }]. The same on every phone. */
+export function clumpsAt(site, k, seed) {
+  return Array.from({ length: k }, (_, i) => {
+    const g = hash2(Math.floor(seed * 1e6), i, 241), a = unit(g) * Math.PI * 2, r = i === 0 ? 0 : 0.9 + 0.5 * unit(g, 7);
+    return { x: site.x + Math.cos(a) * r, z: site.z + Math.sin(a) * r, yaw: unit(g, 13) * Math.PI * 2 };
+  });
+}
+
+/**
+ * Where each tadpole is: [{ x, z, yaw, wag (radians, the whole body wriggling), darting }]. centre: { x, z } (their spot,
+ * or near you when they come to you); ring: how far they roam (m); n; seed; t: seconds. Each darts to a new place round
+ * the centre, then rests a moment, tail going, on its own rhythm.
+ */
+export function tadpolesAt(centre, ring, n, seed, t) {
+  const S = Math.floor(seed * 1e6), out = [];
+  for (let i = 0; i < n; i++) {
+    const per = 1.6 + unit(hash2(S, i, 251)) * 1.8, ph = unit(hash2(S, i, 257)) * per;
+    const k = Math.floor((t + ph) / per), u = frac((t + ph) / per);
+    const at = (j) => { const g = hash2(S, i * 7919 + j, 263), a = unit(g) * Math.PI * 2, r = ring * Math.sqrt(unit(g, 11)); return { x: Math.cos(a) * r, z: Math.sin(a) * r }; };
+    const a = at(k), b = at(k + 1), dart = Math.min(1, u / 0.3), m = smooth(dart);
+    const yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z)); // facing where it darts (0 = facing -z)
+    const darting = dart < 1;
+    out.push({ x: centre.x + a.x + (b.x - a.x) * m, z: centre.z + a.z + (b.z - a.z) * m, yaw, wag: (darting ? 0.55 : 0.2) * Math.sin(t * (darting ? 26 : 9) + i * 2.1), darting });
+  }
+  return out;
 }
