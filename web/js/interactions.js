@@ -72,6 +72,21 @@ export function spawnLine(sp, me, seed, k = 0, what = "look") {
     ? pickOf([`${many[0].toUpperCase()}${many.slice(1)} tadpoles come wriggling up to ${me}. Some have back legs now.`, `The tadpoles crowd round. The biggest have little back legs, nearly frogs.`], hash2(seed, k, 71))
     : pickOf([`${many[0].toUpperCase()}${many.slice(1)} tadpoles come wriggling up to look at ${me}.`, `The tadpoles crowd round ${me}, all tails, then go back to nibbling the weed.`], hash2(seed, k, 71));
 }
+// Froglets (toadlets) on the bank at the end of the tadpoles' season (12-03). sp: { name ("froglets" or "toadlets"), froglets
+// (how many, or the list), n (tadpoles still in the water), off (some are heading inland) }. what: "look", "still" (you
+// kept still and they came), "plop" (a rush sent them back into the water).
+export function frogletLine(sp, me, seed, k = 0, what = "look") {
+  const name = sp.name === "toadlets" ? "toadlets" : "froglets", one = name.slice(0, -1);
+  const n = Array.isArray(sp.froglets) ? sp.froglets.length : sp.froglets ?? 0, many = COUNT[n] ?? "a crowd of", Many = `${many[0].toUpperCase()}${many.slice(1)}`;
+  if (what === "plop") return pickOf([`Plip, plop, plop: the ${name} leap back into the water. In a while they climb out again.`, `Every one of the ${name} dives back into the shallows at once.`], hash2(seed, k, 73));
+  if (what === "still") return pickOf([`You keep still. A ${one} hops up to ${me}, then another.`, `Keep still, and the ${name} come hopping through the grass to sit by ${me}.`], hash2(seed, k, 79));
+  const line = pickOf([
+    `${Many} ${name} have climbed out onto the bank, their tails nearly gone. One hops toward ${me}.`,
+    `${name[0].toUpperCase()}${name.slice(1)}: the tadpoles' time is over, and ${many} of them sit blinking on the bank, tails shrinking to stubs.`,
+    `${Many} ${name} sit in a row at the water's edge and look up at ${me}. Not long ago they were tadpoles.`,
+  ], hash2(seed, k, 83));
+  return line + (sp.n ? " Behind them a few tadpoles are still in the shallows." : sp.off ? ` Some are already hopping off inland, to be ${name === "toadlets" ? "toads" : "frogs"}.` : "");
+}
 export function critterLine(kind, name, me, seed, n = 0) {
   return pickOf(CRITTER_LINES[kind](name, me), hash2(seed, n, 47));
 }
@@ -184,7 +199,7 @@ export function promptFor(c) {
   if (c.kind === "shrine" && c.dream) return `Enter the dream of ${c.name}`;
   if (c.kind === "shrine" && c.wake) return `Wake ${c.name}`;
   if (c.kind === "shrine") return c.state === "asleep" ? `${c.name[0].toUpperCase()}${c.name.slice(1)} sleeps` : c.state === "resting" ? `${c.name[0].toUpperCase()}${c.name.slice(1)} rests` : `Touch ${c.name}`;
-  if (c.kind === "critter" && c.species === "spawn") return c.name === "frog spawn" ? "Look at the frog spawn" : "Watch the tadpoles";
+  if (c.kind === "critter" && c.species === "spawn") return c.name === "frog spawn" ? "Look at the frog spawn" : c.name === "tadpoles" ? "Watch the tadpoles" : `Look at the ${c.name}`;
   if (c.kind === "critter") return c.species === "bunny" ? `Pet the ${c.name}` : c.species === "frog" ? `Boop the ${c.name}` : c.species === "duck" ? (c.brood ? `Quack at the ${c.name} and her ducklings` : `Quack at the ${c.name}`) : `Whistle to the ${c.name}`;
   if (c.kind === "shoal") return `Greet the shoal of ${c.name}`;
   if (c.kind === "coral") return `Brush the ${c.name}`;

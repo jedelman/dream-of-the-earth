@@ -629,8 +629,27 @@ Jason: "Maybe we could add small creatures? Bunnies and frogs and little birds".
   - **Not true to life, on purpose:** real frogs leave spawn in still water (ponds, ditches), not big rivers, and our
     southern season (spring, ending about 19 November at 39° S) misses December. There are no ponds in the world's data,
     so the shallows of the nearest river or lake stand in.
-- **Next, maybe:** a mother duck who leads her brood away from you across the water (now they only bunch up); froglets
-  climbing out onto the bank at the end of the tadpoles' season.
+- **Froglets on the bank (built 12-03, overnight; `FROGLET`, `frogletsOut`, `frogletsAt`, `plopAt` in `critterlife.js`).**
+  The other half of this section's "Next, maybe": "froglets climbing out onto the bank at the end of the tadpoles' season".
+  The season now runs to day 128: tadpoles until day 110 as before, and from day 92 three to eight froglets (three fifths
+  of the brood's starting tadpoles) climb out, each on its own day over the next 20, and stay by the water 8 to 15 days
+  before they're off inland. **Toads have toadlets.** Each sits on the dry bank between the shallows and its parent's home,
+  spread 4 m either way along the shore, a little further up the bank the older it is (0.7 m a day, up to 11 m), and hops
+  now and then (every 3.5 to 8 s, on the shared clock) to a new spot near its place. They're the frog shape with a stub of
+  a tail, in their parent's colours a little duller, 0.72 of a metre (dream-sized). **What they do about you is local:**
+  rush past within 9 m and they leap back into the water one after another ("Plip, plop, plop: the froglets leap back into
+  the water. In a while they climb out again."), hide 5 s, and climb out again; keep still within 8 m for 3 s, or "(E) Look
+  at the froglets", and they hop over to sit 2.5 to 4 m from you, on dry ground only ("Keep still, and the froglets come
+  hopping through the grass to sit by Nyo."), with a tiny croak. The look line adds the tadpoles still in the shallows, or
+  that some are already off inland. Nothing stored or sent; no new data, records, lexicons or scopes. 21 triangles a
+  froglet, one instanced mesh of up to 160. Tests: 4 (`test/froglets.test.js`: climbing out a few at a time and leaving,
+  gone after the tadpoles, toadlets, the same on every phone; on dry ground, further up as they age, hops with no jumps;
+  the plop, the hiding and the climb back with no jumps; the words and prompts), and the spawn test's end of season
+  moved. Headless (desktop and Pixel 7) on the Mekong at Vientiane (17.95905, 102.5985) on the real date (day 101 of one
+  frog's tropical season): two froglets on the bank and nine tadpoles with legs behind them, the look, keeping still
+  (they came to 2.8 m), a rush (both plopped in and hid, then climbed out); no page errors.
+- **Next, maybe:** a mother duck who leads her brood away from you across the water (now they only bunch up); a froglet
+  that hops along after you a little way, like its parents.
 
 ### Under the sea: shoals and kelp (built 11-19, overnight)
 On the list since the first nights ("maybe kelp and fish underwater"): a sea-born creature dives into an empty sea, with
