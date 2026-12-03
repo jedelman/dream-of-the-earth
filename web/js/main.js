@@ -28,7 +28,7 @@ import { screenTilt, tiltSteer, shakeDetector } from "./tilt.js";
 import { buildSkyShader, skyColors, layerTransparent, TRANSPARENT_LAYER } from "./skyshader.js";
 import { curveUniform, curved, TWO_R } from "./curvature.js";
 import { planPath } from "./pathfind.js";
-import { RANGE, critterLine, broodLine, spawnLine, fledLine, followLine, treeLine, butterflyLine, fireflyLine, seaLine, drinkLine, waterAsks, beingLine, selfLine, highwayLine, creatureName, promptFor, chooseFocus, glinting, cairnLine, ago } from "./interactions.js";
+import { RANGE, critterLine, broodLine, spawnLine, frogletLine, fledLine, followLine, treeLine, butterflyLine, fireflyLine, seaLine, drinkLine, waterAsks, beingLine, selfLine, highwayLine, creatureName, promptFor, chooseFocus, glinting, cairnLine, ago } from "./interactions.js";
 import { buildGlints } from "./glints.js";
 import { buildCairns } from "./cairns.js";
 import { discover, discoverWorld, didOf, handlesOf, getRecord, currentIntents, visibleAmong, setMuted, isBot, pigeonsFor } from "./atproto.js";
@@ -2020,8 +2020,11 @@ let pondNewsAt = -60, pondNews = 0;
 function critterNews(events, t, sunAltitude) {
   for (const ev of events) {
     if (ev.c.kind === "spawn") { // tadpoles scattered by a rush, or come to you as you keep still (12-02)
-      if (ev.what === "nibble") sound.bubble(3);
-      if (t - pondNewsAt > (ev.what === "nibble" ? 30 : 60)) { logLine(spawnLine(ev.c, myName, hashString(ev.c.key), pondNews++, ev.what === "nibble" ? "still" : "scatter"), "creature"); pondNewsAt = t; }
+      const fl = ev.c.froglets > 0; // froglets on the bank (12-03): plop back into the water, or hop over as you keep still
+      if (ev.what === "nibble") { if (fl) sound.croak(2.6, true); else sound.bubble(3); }
+      if (ev.what === "plop") sound.bubble(5);
+      const what = ev.what === "nibble" ? "still" : ev.what;
+      if (t - pondNewsAt > (ev.what === "nibble" ? 30 : 60)) { logLine(fl ? frogletLine(ev.c, myName, hashString(ev.c.key), pondNews++, what) : spawnLine(ev.c, myName, hashString(ev.c.key), pondNews++, what), "creature"); pondNewsAt = t; }
       continue;
     }
     if (ev.what === "song") { // a little bird following you sings now and then; a bunny sniffs, and sometimes does a binky
@@ -2058,6 +2061,11 @@ let critterTouches = 0;
 function touchCritter(key) {
   const c = world.critters.touch(key, simT);
   if (!c) return squeak();
+  if (c.kind === "spawn" && c.froglets) { // froglets on the bank (12-03): a tiny croak, and they hop over to you
+    sound.croak(2.6);
+    logLine(frogletLine(c, myName, hashString(key), critterTouches++), "creature");
+    return;
+  }
   if (c.kind === "spawn") { // frog spawn and tadpoles (12-02): a look, a few bubbles, and the tadpoles come wriggling up
     sound.bubble(c.n ? 4 : 2);
     bursts.emit({ at: new THREE.Vector3(c.x, c.y + 0.3, c.z), colors: [new THREE.Color(0xd8f0ff), new THREE.Color(0xffffff)], n: 6, spread: 0.6, up: 0.8, fall: 0.5, life: 1 });

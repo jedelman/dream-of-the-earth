@@ -583,8 +583,13 @@ export function ducklingsAt(mother, trail, brood, t, huddle = 0) {
  * of spawn and tadpoles at a spot; size: a tadpole's length (m, dream-sized) from hatching to the end; ring: how far (m)
  * they roam from their spot; scatter: how near (m) a rush sends them darting; still: seconds you keep still nearby
  * before they come to you. */
-export const SPAWN = { start: -70, perLat: 2.6, days: 110, eggs: 18, hatch: 12, legs: 70, chance: 0.65, tropics: 23, clumps: [1, 3], n: [6, 14], size: [0.6, 1.05], ring: 2.6, scatter: 9, still: 3 };
-export const SPAWN_TRIANGLES = 22, TADPOLE_TRIANGLES = 12;
+// days: the whole season, to the last froglet gone (12-03: froglets climb out from day `froglet`; tadpoles end at `tads`).
+export const SPAWN = { start: -70, perLat: 2.6, days: 128, tads: 110, froglet: 92, eggs: 18, hatch: 12, legs: 70, chance: 0.65, tropics: 23, clumps: [1, 3], n: [6, 14], size: [0.6, 1.05], ring: 2.6, scatter: 9, still: 3 };
+export const SPAWN_TRIANGLES = 22, TADPOLE_TRIANGLES = 12, FROGLET_TRIANGLES = 21;
+// Froglets on the bank (12-03): how many (of the brood's starting tadpoles), when each climbs out (spread over `out`
+// days from SPAWN.froglet), how long it stays by the water before it's off inland (days), how far up the bank it gets
+// (m a day, at most `far`), its size (dream-sized: a thumbnail of a frog drawn half a metre long), how often it hops (s).
+export const FROGLET = { share: 0.6, n: [3, 8], out: 20, stay: [8, 15], perDay: 0.7, far: 11, side: 4, size: 0.72, hop: [3.5, 8], hopS: 0.38, ring: 1.1, plopS: 0.6, underS: 5, backS: 3.5 };
 
 /** How far into its season a frog's spawn is: { day (0 laid .. SPAWN.days), year } or null out of season. */
 export function spawnSeason(lat, unix, seed = 0) {
@@ -606,11 +611,66 @@ export function spawnOf(c, lat, unix) {
   const g = hash2(Math.floor(c.seed * 1e6), s.year, 239);
   if (unit(g) >= SPAWN.chance) return null;
   const k = SPAWN.clumps[0] + Math.floor(unit(g, 5) * (SPAWN.clumps[1] - SPAWN.clumps[0] + 1));
-  const clumps = s.day < SPAWN.eggs ? k : 0, hatched = s.day >= SPAWN.hatch;
-  const u = hatched ? (s.day - SPAWN.hatch) / (SPAWN.days - SPAWN.hatch) : 0;
+  const clumps = s.day < SPAWN.eggs ? k : 0, hatched = s.day >= SPAWN.hatch && s.day < SPAWN.tads;
+  const u = hatched ? (s.day - SPAWN.hatch) / (SPAWN.tads - SPAWN.hatch) : 0;
   const n0 = SPAWN.n[0] + Math.floor(unit(g, 9) * (SPAWN.n[1] - SPAWN.n[0] + 1));
   const n = hatched ? Math.max(3, Math.round(n0 * (1 - 0.4 * u))) : 0; // fewer as the season goes (herons, fish, froglets leaving)
-  return { clumps, egg: Math.min(1, s.day / SPAWN.hatch), n, size: SPAWN.size[0] + (SPAWN.size[1] - SPAWN.size[0]) * u, legs: s.day >= SPAWN.legs, name: n ? "tadpoles" : "frog spawn", toad: c.name === "toad", day: s.day };
+  const toad = c.name === "toad", froglets = frogletsOut(c.seed, s.year, n0, s.day);
+  const name = froglets.length ? (toad ? "toadlets" : "froglets") : n ? "tadpoles" : clumps ? "frog spawn" : null;
+  if (!name) return null; // between the last tadpole and the first froglet, or after the last froglet: nothing to see
+  return { clumps, egg: Math.min(1, s.day / SPAWN.hatch), n, size: SPAWN.size[0] + (SPAWN.size[1] - SPAWN.size[0]) * u, legs: s.day >= SPAWN.legs, name, toad, day: s.day, froglets };
+}
+
+/**
+ * The froglets out on the bank on a day of the season: [{ i, age (days since it climbed out) }]. Each climbs out on its
+ * own day (from SPAWN.froglet, over FROGLET.out days) and stays by the water a week or two before it's off inland.
+ * seed: the frog's; year: the season's; n0: the brood's starting tadpoles.
+ */
+export function frogletsOut(seed, year, n0, day) {
+  const S = Math.floor(seed * 1e6), k = Math.max(FROGLET.n[0], Math.min(FROGLET.n[1], Math.round(n0 * FROGLET.share))), out = [];
+  for (let i = 0; i < k; i++) {
+    const g = hash2(S, year * 31 + i, 269), from = SPAWN.froglet + unit(g) * FROGLET.out, stay = FROGLET.stay[0] + unit(g, 7) * (FROGLET.stay[1] - FROGLET.stay[0]);
+    if (day >= from && day < from + stay) out.push({ i, age: day - from });
+  }
+  return out;
+}
+
+/**
+ * Where each froglet is: [{ x, z, yaw, lift, hopping, base: { x, z } }]. site: the shallows (where the spawn was); home:
+ * the frog's home (dry ground by the water), which way is up the bank; list: from frogletsOut; t: seconds; wet(x, z):
+ * true on a river or lake, so a froglet's place is walked up the bank until it's dry. Each sits on the bank a little
+ * further from the water the older it is, spread along the shore, and hops now and then to a new spot near its place.
+ */
+export function frogletsAt(site, home, list, seed, t, wet = () => false) {
+  const S = Math.floor(seed * 1e6), L = Math.hypot(home.x - site.x, home.z - site.z) || 1;
+  const ux = (home.x - site.x) / L, uz = (home.z - site.z) / L, out = [];
+  for (const { i, age } of list) {
+    const g = hash2(S, i, 271), side = (unit(g) * 2 - 1) * FROGLET.side;
+    let d = 1.5 + Math.min(FROGLET.far, age * FROGLET.perDay);
+    const bx = site.x - uz * side, bz = site.z + ux * side;
+    while (d < 40 && wet(bx + ux * d, bz + uz * d)) d += 1; // up onto dry ground
+    const base = { x: bx + ux * d, z: bz + uz * d };
+    const per = FROGLET.hop[0] + unit(g, 5) * (FROGLET.hop[1] - FROGLET.hop[0]), ph = unit(g, 9) * per;
+    const k = Math.floor((t + ph) / per), u = frac((t + ph) / per) * per; // u: seconds into this hop's cycle
+    const at = (j) => { const h = hash2(S, i * 7919 + j, 277), a = unit(h) * Math.PI * 2, r = FROGLET.ring * Math.sqrt(unit(h, 11)); return { x: Math.cos(a) * r, z: Math.sin(a) * r }; };
+    const a = at(k), b = at(k + 1), hp = Math.min(1, u / FROGLET.hopS), m = smooth(hp), hopping = hp < 1;
+    const yaw = Math.hypot(b.x - a.x, b.z - a.z) > 0.05 ? Math.atan2(-(b.x - a.x), -(b.z - a.z)) : Math.atan2(-ux, -uz);
+    out.push({ x: base.x + a.x + (b.x - a.x) * m, z: base.z + a.z + (b.z - a.z) * m, yaw, lift: hopping ? Math.sin(Math.PI * hp) * 0.5 : 0, hopping, base });
+  }
+  return out;
+}
+
+/**
+ * A froglet's pose after a rush sent it plopping back into the water: { x, z, under (0 on the bank .. 1 hidden under
+ * the water), lift } or null once it's back on the bank. from: where it sat; site: the shallows; s: seconds since.
+ */
+export function plopAt(from, site, s) {
+  const { plopS, underS, backS } = FROGLET;
+  if (s < 0 || s >= plopS + underS + backS) return null;
+  if (s < plopS) { const u = s / plopS, m = smooth(u); return { x: from.x + (site.x - from.x) * m, z: from.z + (site.z - from.z) * m, under: u > 0.85 ? 1 : 0, lift: Math.sin(Math.PI * u) * 1.2 }; }
+  if (s < plopS + underS) return { x: site.x, z: site.z, under: 1, lift: 0 };
+  const u = (s - plopS - underS) / backS, m = smooth(u); // climbs back out, slowly
+  return { x: site.x + (from.x - site.x) * m, z: site.z + (from.z - site.z) * m, under: u < 0.15 ? 1 : 0, lift: Math.abs(Math.sin(Math.PI * u * 4)) * 0.35 };
 }
 
 /**

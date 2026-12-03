@@ -34,7 +34,7 @@ test("about two in three frogs by the water have spawn in season, and only those
   assert.ok(laid.clumps >= 1 && laid.n === 0 && laid.name === "frog spawn" && !laid.legs);
   assert.ok(hatching.clumps >= 1 && hatching.n >= 3 && hatching.name === "tadpoles", "spawn and new tadpoles together");
   assert.ok(late.clumps === 0 && late.legs && late.size > hatching.size && late.n <= hatching.n, "grown, with legs, fewer");
-  assert.equal(spawnOf(c, 52, start + 120 * DAY), null, "gone by summer");
+  assert.equal(spawnOf(c, 52, start + 140 * DAY), null, "gone by summer");
 });
 
 test("spawn sits a little way into the nearest water, its clumps together", () => {
