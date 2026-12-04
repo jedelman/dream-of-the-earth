@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M } from "./weather.js";
+import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -61,11 +61,15 @@ const fragmentShader = /* glsl */ `
   uniform vec4 uOro;       // its west and north edges (frame x, z), its width (m), whether it's loaded
   uniform vec2 uSlab;      // the lowest cloud base and highest top anywhere in it
   #define BASE0 ${CLOUD_BASE.toFixed(1)}
+  #define LENS_C ${LENS_C.toFixed(2)}
+  #define LENS_FOOT0 ${LENS_FOOT[0].toFixed(2)}
+  #define LENS_FOOT1 ${LENS_FOOT[1].toFixed(2)}
   #define SIGMA 0.03
   #define SIGMA_RAIN 0.0004
   #define PI 3.14159265
 
   vec3 rd;      // this pixel's ray, in the world frame
+  float gLens, gCrest; // set by weather(): how strong the lenticulars are there, and the ridge top upwind (m)
   float cosF;   // how far along the view axis it points
 
   vec3 toDisplay(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -107,6 +111,22 @@ const fragmentShader = /* glsl */ `
     cover *= 1.0 - 0.6 * smoothstep(600.0, 2000.0, barrier);
     storm = min(1.0, storm + 0.7 * smoothstep(500.0, 1800.0, lift) * cover) * (1.0 - smoothstep(600.0, 2000.0, barrier));
     base = BASE0 + here; // the base rides the broad land; peaks poke up into it
+    // Lenticulars (as weather.js): standing waves over and downwind of a range, on moist days.
+    gCrest = max(here, max(up12, up40));
+    float moist = texture(tWeather, q / ${WEATHER_KM[0].toFixed(1)} + vec2(0.19, 0.53)).r;
+    float rise = gCrest - min(here, min(up70, up100));
+    gLens = smoothstep(800.0, 2000.0, rise) * smoothstep(0.42, 0.62, moist) * (1.0 - storm) * (1.0 - 0.8 * smoothstep(0.6, 0.9, cover));
+  }
+  // How full a lens is at air point q (0..1, after weather() there): the waves are fixed to the
+  // ground, so undo the wind to find where along it we are; noise breaks each band into lenses
+  // long across the wind.
+  float lensFull(vec2 q, float lat) {
+    if (gLens < 0.01) return 0.0;
+    vec2 g = vec2(q.x + windSign(lat) * uWindKm, q.y);
+    float c = cos(6.2831853 * windSign(lat) * g.x / ${LENS_KM.toFixed(1)});
+    if (c <= LENS_C) return 0.0;
+    float foot = smoothstep(LENS_FOOT0, LENS_FOOT1, texture(tNoise, vec3(g.x / 23.0, 0.37, g.y / 19.0)).r);
+    return (c - LENS_C) / (1.0 - LENS_C) * foot * gLens;
   }
   // Cloud density, 0..1: billows eroded by the coverage, rounded at the top, towering in storms.
   float cloud(vec2 q, float alt, float cover, float storm, float far, float base) {
@@ -207,6 +227,42 @@ const fragmentShader = /* glsl */ `
       }
       if (tHalf < 0.0 && T < 0.5) tHalf = t;
     }
+  }
+
+  // Lenticulars are smooth plates too thin to march, so find where the ray crosses plate k
+  // (k = 0: ${LENS_UP[0]} m over the crest; 1: ${LENS_UP[1]} m, on big days only): the crest under
+  // the crossing decides its height, so a few rounds settle it. Returns t, or -1, and the
+  // plate's opacity there from the path through it (thin at a lens's ends, so they fade).
+  float lensHit(int k, out float a, out float full) {
+    a = 0.0; full = 0.0;
+    float up = k == 0 ? ${LENS_UP[0].toFixed(1)} : ${LENS_UP[1].toFixed(1)};
+    float halfM = k == 0 ? ${LENS_HALF[0].toFixed(1)} : ${LENS_HALF[1].toFixed(1)};
+    float lat, cv, st, bs, t = -1.0;
+    vec3 pos = uCam;
+    vec2 q = airKm(pos, lat);
+    weather(q, lat, pos.xz, cv, st, bs);
+    for (int i = 0; i < 3; i++) {
+      float H = gCrest + up, r0, r1;
+      if (!roots(H, r0, r1)) return -1.0;
+      t = uCam.y < H ? r1 : r0;
+      if (t <= 0.0) return -1.0;
+      pos = uCam + rd * t;
+      q = airKm(pos, lat);
+      weather(q, lat, pos.xz, cv, st, bs);
+    }
+    full = lensFull(q, lat);
+    float hm = halfM * full * (k == 0 ? 1.0 : smoothstep(0.5, 1.0, gLens));
+    if (hm <= 0.0) return -1.0;
+    float slope = abs(rd.y + 2.0 * t * dot(rd.xz, rd.xz) / TWO_R); // how fast the ray climbs there
+    a = (1.0 - exp(-SIGMA * min(2.0 * hm / max(slope, 1e-3), 4000.0))) * smoothstep(0.0, 60.0, hm);
+    return t;
+  }
+  vec3 lensColor(float h, float a) {
+    bool below = uCam.y < h; // seen from beneath: shaded, glowing where thin toward the sun
+    float cosT = dot(rd, uSunDir);
+    vec3 sun = below ? uSunCol * (0.35 + 0.5 * (1.0 - a) * min(hg(cosT, 0.6), 2.5)) : uSunCol * (0.75 + 0.35 * min(hg(cosT, 0.3), 2.0));
+    vec3 c = sun + (below ? mix(uAmbBot, uAmbTop, 0.45) : uAmbTop) * 0.8;
+    return 1.0 - exp(-1.6 * c);
   }
 
   // How much cloud stands between a point and the sun, 0 (clear) to 1: where the sun's ray
@@ -315,10 +371,29 @@ const fragmentShader = /* glsl */ `
       // Nearest stretch first.
       if (hasR && (!hasC || r0 < c0)) { march(r0, r1, 10, true, C, T, tHalf); if (hasC) march(c0, c1, steps, false, C, T, tHalf); }
       else { if (hasC) march(c0, c1, steps, false, C, T, tHalf); if (hasR) march(r0, r1, 10, true, C, T, tHalf); }
+      // The lenticulars: in front of the cumulus or behind it, nearest last.
+      float tc = tHalf > 0.0 ? tHalf : 1e12, la0 = 0.0, la1 = 0.0, lf;
+      float lt0 = lensHit(0, la0, lf), lh0 = gCrest + ${LENS_UP[0].toFixed(1)};
+      float lt1 = -1.0, lh1 = 0.0;
+      if (lt0 > 0.0 || gLens > 0.5) { lt1 = lensHit(1, la1, lf); lh1 = gCrest + ${LENS_UP[1].toFixed(1)}; }
+      for (int pass = 0; pass < 2; pass++) {
+        bool farFirst = pass == 0;
+        float tA = lt0, aA = la0, hA = lh0, tB = lt1, aB = la1, hB = lh1;
+        if ((lt1 > lt0) == farFirst) { tA = lt1; aA = la1; hA = lh1; tB = lt0; aB = la0; hB = lh0; }
+        for (int j = 0; j < 2; j++) {
+          float lt = j == 0 ? tA : tB, la = j == 0 ? aA : aB, lh = j == 0 ? hA : hB;
+          if (lt <= 0.0 || la <= 0.001 || lt >= tScene || lt * cosF > uFogFar) continue;
+          bool front = lt < tc;
+          if (front != farFirst) continue; // pass 0: in front, far to near; pass 1: behind, near to far
+          vec3 col = mix(lensColor(lh, la), uFogCol, fogAt(lt));
+          if (front) { C = col * la + (1.0 - la) * C; T *= 1.0 - la; if (la > 0.5) gl_FragDepth = min(gl_FragDepth, log2(1.0 + lt * cosF) / uLogFar); }
+          else { C += T * la * col; T *= 1.0 - la; }
+        }
+      }
       bg = C + T * bg;
       sunMask *= T; // clouds hide the sun from the rays pass
       // Where a cloud hides what's behind it, the transparent things drawn next should be hidden too.
-      if (tHalf > 0.0) gl_FragDepth = min(depth, log2(1.0 + tHalf * cosF) / uLogFar);
+      if (tHalf > 0.0) gl_FragDepth = min(gl_FragDepth, log2(1.0 + tHalf * cosF) / uLogFar);
     }
     gl_FragColor = vec4(bg, sunMask);
   }`;

@@ -91,3 +91,37 @@ test("the sky's terrain texture: heights and a ~15 km blur, in 30 m steps", () =
   assert.ok(at(32, 32, 1) < 1500 && at(32, 32, 1) > 600); // blurred into the broad land
   assert.ok(o.min >= 590 && o.max < 1500);
 });
+
+test("lenticulars: standing lenses over and downwind of a range, on moist days, never over the plains", async () => {
+  const { lensStrength, lensAt, LENS_KM, LENS_UP } = await import("../web/js/weather.js");
+  // A range standing 2.5 km over its plains, a moist clear day: full strength.
+  assert.ok(lensStrength(2500, 0, 0.8, 0.1, 0) > 0.95);
+  assert.equal(lensStrength(400, 0, 0.8, 0.1, 0), 0, "low hills raise none");
+  assert.equal(lensStrength(2500, 0, 0.2, 0.1, 0), 0, "dry days have none");
+  assert.equal(lensStrength(2500, 0, 0.8, 0.1, 1), 0, "storms hide them");
+  assert.ok(lensStrength(2500, 0, 0.8, 1, 0) < 0.25, "overcast mostly hides them");
+  // A lens sits ~2.2 km over the crest at a wave's top, and nowhere in its trough.
+  assert.equal(lensAt(1, 2000, 0, 1, 2000 + LENS_UP[0]), 1);
+  assert.equal(lensAt(1, 2000, LENS_KM / 2, 1, 2000 + LENS_UP[0]), 0);
+  assert.equal(lensAt(1, 2000, 0, 1, 2000 + LENS_UP[0] + 600), 0, "smooth and thin: nothing 600 m above the plate");
+  assert.equal(lensAt(1, 2000, 0, 1, 2000 + LENS_UP[1]), 1, "a second plate on big days");
+  assert.equal(lensAt(0.4, 2000, 0, 1, 2000 + LENS_UP[1]), 0, "but only on big days");
+  assert.equal(lensAt(1, 2000, 0, 0, 2000 + LENS_UP[0]), 0, "the footprint breaks bands into lenses");
+  // Thinnest at its ends: lens-shaped along the wind.
+  const thick = (along) => { let n = 0; for (let a = 3000; a < 6000; a += 10) n += lensAt(1, 2000, along, 1, a) > 0.5 ? 10 : 0; return n; };
+  assert.ok(thick(0) > thick(LENS_KM * 0.12) && thick(LENS_KM * 0.12) > thick(LENS_KM * 0.16), [thick(0), thick(LENS_KM * 0.12), thick(LENS_KM * 0.16)].join());
+});
+
+test("lenticulars in the weather: a ridge under the westerlies has them, the plains never do", () => {
+  const ridge = (lat, lon) => 3000 * Math.max(0, 1 - Math.abs(lon - 10) / 0.3);
+  let ridgeDays = 0, plainDays = 0, crest = 0;
+  for (let k = 0; k < 400; k++) {
+    const t = 1762560000 + k * 21600;
+    const r = weatherAt(45, 10.15, t, ridge), p = weatherAt(45, 6, t, ridge);
+    if (r.lens > 0.3) { ridgeDays++; crest = r.crest; }
+    if (p.lens > 0) plainDays++;
+  }
+  assert.equal(plainDays, 0);
+  assert.ok(ridgeDays > 40 && ridgeDays < 360, `some days, not all: ${ridgeDays}/400`);
+  assert.ok(crest > 2000, `the crest is the ridge's broad top upwind: ${crest}`);
+});
