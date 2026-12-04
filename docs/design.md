@@ -1985,8 +1985,31 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Also:** clouds now march 90 km past where a ray enters them (was 45), with steps growing faster, so
        a mountain's cloud wall shows from across a valley; looking down from above the clouds the steps are
        even. Clouds melt into the haze a little later than before.
-     - **Not modelled:** winds other than the zonal bands (so no monsoons, sea breezes or valley winds);
-       lenticular clouds in the lee waves.
+     - **Not modelled:** winds other than the zonal bands (so no monsoons, sea breezes or valley winds).
+   - **Lenticular clouds (built 12-04, overnight):** the last item on the orographic list above. When stable, moist
+     air crosses a range it rises and falls in standing waves downwind, and a smooth lens forms at each crest and
+     stays put while the wind blows through it.
+     - **Where:** over and downwind of any range whose broad crest (the highest 15 km-blurred land from here to
+       40 km upwind) stands 0.8–2 km above the plains (the lowest of here and 70–100 km upwind). Low hills raise
+       none, and the open plains never do.
+     - **When:** a slow field of its own riding the wind (the weather texture at another offset) picks the moist
+       days: over a 3 km test ridge, strong lenses in 119 of 400 six-hourly samples; storms hide them and overcast
+       mostly does.
+     - **Shape:** the waves are fixed to the ground, every 16 km along the wind, so they don't drift with the clouds.
+       A lens fills about a quarter of each wave and is thickest in the middle (up to 760 m), thin at its ends;
+       noise in ground coordinates breaks each band into lenses longer across the wind than along it. One plate sits
+       2.2 km over the crest, and on big days a thinner one 3.3 km over it: a pile of plates.
+     - **Drawn analytically, not marched:** the plates are too thin for the cloud march's steps, which came out as
+       stippled streaks in the first try. Instead, for each plate the sky shader finds where the ray crosses
+       its height (three rounds, since the crest under the crossing sets the height), and the opacity is the path
+       through the plate there, so the ends fade. Each lens goes in front of the cumulus or behind it, sunlit white
+       from above, shaded lavender from beneath and glowing where it's thin toward the sun. The pure model is
+       `lensStrength` and `lensAt` in `weather.js` (tested; `weatherAt` returns `lens` and `crest`), and the shader
+       mirrors it (`lensFull`, `lensHit`).
+     - **Seen:** over the Owens Valley in the Sierra Nevada's lee (`?born=land&lat=36.6&lon=-118.0&alt=300&heading=250`,
+       around midday Pacific on the real clock; the weather field repeats about daily at a place), lenses across
+       the sky; from 7.5 km up, white lenses floating over the range. Headless cost: 5.2 against 5.8 fps (desktop,
+       software rendering, governed), 22 against 22.2 on a phone viewport.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
