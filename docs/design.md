@@ -1985,7 +1985,8 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Also:** clouds now march 90 km past where a ray enters them (was 45), with steps growing faster, so
        a mountain's cloud wall shows from across a valley; looking down from above the clouds the steps are
        even. Clouds melt into the haze a little later than before.
-     - **Not modelled:** winds other than the zonal bands (so no monsoons, sea breezes or valley winds).
+     - **Not modelled:** winds other than the zonal bands (so no monsoons, sea breezes or valley winds). Sea breezes
+       came 12-05 (below).
    - **Lenticular clouds (built 12-04, overnight):** the last item on the orographic list above. When stable, moist
      air crosses a range it rises and falls in standing waves downwind, and a smooth lens forms at each crest and
      stays put while the wind blows through it.
@@ -2010,6 +2011,32 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        around midday Pacific on the real clock; the weather field repeats about daily at a place), lenses across
        the sky; from 7.5 km up, white lenses floating over the range. Headless cost: 5.2 against 5.8 fps (desktop,
        software rendering, governed), 22 against 22.2 on a phone viewport.
+   - **Sea breezes (built 12-05, overnight):** the first wind on the "not modelled" list above, and the one a coast shows
+     every sunny afternoon. The prevailing winds are unchanged; this is a change in the cover, fixed to the shore.
+     - **By day:** the land warms faster than the sea and cool sea air pushes in under the land's air. Where they meet
+       (the sea-breeze front) the air is lifted into a line of cumulus that starts ~3 km inland late in the morning and
+       creeps to ~40 km by evening (local solar time; on from 9:30, full 13:00–17:30, gone by 20:00). Behind the front
+       the sea air is cool and the sky clear (cover down to 45%), and over the coastal sea, within ~25–45 km, the air
+       sinks and clears (to 50%). In warm air (equatorward of ~28–40°) the line grows storms, in the weather's own
+       storm cells: Florida's and Mozambique's afternoon thunderstorms.
+     - **By night:** the land cools first and a weaker land breeze runs out to sea; a line of cloud sits ~12 km
+       offshore from 21:00 to after dawn.
+     - **Strength** follows how high the sun gets at noon (its declination by date, a cosine good to ~1°): full in the
+       tropics and in summer, faint in a high-latitude winter (60° in December: none).
+     - **The shore:** the sky's terrain texture gained a third byte, the signed distance to the shore (land +, sea −,
+       ±64 km in half-km steps), from a two-pass chamfer transform over the same 128² grid (`coastKm` in `weather.js`);
+       land is wherever the terrain is above 0 m, so land below sea level reads as sea. Outside the ±240 km texture,
+       no breeze.
+     - **Code:** `seaBreeze`, `breezeCover`, `breezed`, `declination` and `coastKm` in `weather.js` (tested in
+       `test/clouds.test.js`; `weatherAt` takes an optional `coast(lat, lon)` after `broad`), mirrored in the sky
+       shader's `weather()` (`coastAt`, uniforms `uUtcH` and `uDecl`).
+     - **Seen:** Florida's Atlantic coast near Melbourne on a July afternoon (`?born=land&lat=28.0&lon=-80.6&alt=400&heading=270`,
+       Date shifted to 15:00 solar): a cumulus bank inland, clear at 9:00, clear looking out to sea. The Mozambique coast
+       near Beira at 15:00 on 12-05 (`?born=land&lat=-19.75&lon=34.85&alt=400&heading=300`): the line inland, with a
+       storm cell. Screenshots: `docs/shots/2026-12-05-sea-breezes/`. Headless cost: 12 against 12 fps (desktop,
+       detail pinned at 25%).
+     - **Still not modelled:** monsoons, valley and mountain winds, lake breezes (lakes read as land), and the breeze
+       bending or being held back by the prevailing wind.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,

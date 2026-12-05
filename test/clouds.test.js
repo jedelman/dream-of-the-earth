@@ -85,7 +85,7 @@ test("a ridge under the westerlies: wet west face, rain shadow east, cap clouds 
 test("the sky's terrain texture: heights and a ~15 km blur, in 30 m steps", () => {
   const spike = (x, z) => (Math.hypot(x, z) < 3000 ? 3000 : 600);
   const o = makeOrography(spike, -60000, -60000, 120000, 64);
-  const at = (i, j, c) => o.data[(j * 64 + i) * 2 + c] * 30;
+  const at = (i, j, c) => o.data[(j * 64 + i) * 4 + c] * 30;
   assert.equal(at(0, 0, 0), 600);
   assert.ok(Math.abs(at(32, 32, 0) - 3000) <= 30); // the peak, sharp
   assert.ok(at(32, 32, 1) < 1500 && at(32, 32, 1) > 600); // blurred into the broad land
@@ -124,4 +124,61 @@ test("lenticulars in the weather: a ridge under the westerlies has them, the pla
   assert.equal(plainDays, 0);
   assert.ok(ridgeDays > 40 && ridgeDays < 360, `some days, not all: ${ridgeDays}/400`);
   assert.ok(crest > 2000, `the crest is the ridge's broad top upwind: ${crest}`);
+});
+
+test("sea breezes: an afternoon line inland that creeps with the day, clear sea air behind it, a land breeze at night", async () => {
+  const { seaBreeze, breezeCover, declination, BREEZE_FAR } = await import("../web/js/weather.js");
+  // The declination: ~+23.4 at the June solstice, ~-23.4 at the December one, ~0 at the equinoxes.
+  assert.ok(Math.abs(declination(Date.UTC(2026, 5, 21) / 1000) - 23.44) < 1);
+  assert.ok(Math.abs(declination(Date.UTC(2026, 11, 21) / 1000) + 23.44) < 1);
+  assert.ok(Math.abs(declination(Date.UTC(2026, 2, 20) / 1000)) < 2);
+  // At 0° longitude local solar time is UTC. Florida-ish latitude in July.
+  const at = (h, lat = 27, month = 6) => seaBreeze(lat, 0, Date.UTC(2026, month, 15, h) / 1000);
+  assert.equal(at(8).day, 0, "none in the morning");
+  assert.ok(at(15).day > 0.95, "full in the afternoon");
+  assert.ok(at(22).day === 0 && at(3).night > 0.5, "a land breeze before dawn");
+  assert.ok(at(12).front < at(16).front && at(16).front < 41, "the front creeps inland");
+  assert.ok(at(15, 60, 11).day < 0.05, "faint in a high-latitude winter");
+  assert.ok(at(15, -33, 11).day > 0.9, "strong in a southern summer");
+  // The cover across a coast at 3 pm: clear over the coastal sea, clear behind the front, cloud at it.
+  const b = at(15), add = (km) => { const k = breezeCover(km, b); return 0.3 * k.mul + k.add; };
+  assert.ok(add(b.front) > 0.6, `the line: ${add(b.front)}`);
+  assert.ok(add(b.front - 15) < 0.2, "the sea air behind it is clear");
+  assert.ok(add(-10) < 0.2, "the coastal sea is clear");
+  assert.ok(Math.abs(add(b.front + 40) - 0.3) < 0.01, "far inland, untouched");
+  assert.deepEqual(breezeCover(-BREEZE_FAR, b), { add: 0, mul: 1, line: 0 }, "far out to sea, untouched");
+  // At night, the line is offshore.
+  const n = at(4), k = (km) => breezeCover(km, n).add;
+  assert.ok(k(-12) > 0.15 && k(10) === 0 && k(-40) < 0.01);
+});
+
+test("the shore distance in the sky's terrain texture, and the breeze in weatherAt", async () => {
+  const { coastKm, weatherAt, BREEZE_FAR } = await import("../web/js/weather.js");
+  // A coast running north-south at x = 0: sea to the west, land to the east, 1 km cells.
+  const size = 64, h = new Float32Array(size * size);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) h[j * size + i] = i >= 32 ? 50 : -20;
+  const c = coastKm(h, size, 1);
+  assert.equal(c[10 * size + 32], 0.5);
+  assert.equal(c[10 * size + 31], -0.5);
+  assert.equal(c[10 * size + 52], 20.5);
+  assert.equal(c[10 * size + 2], -29.5);
+  const allLand = coastKm(new Float32Array(16).fill(100), 4, 1);
+  assert.ok(allLand.every((v) => v === BREEZE_FAR), "no sea: all far");
+  // In weatherAt: a straight coast at 0° longitude, a July afternoon at 27° N; average over many days.
+  const flat = () => 10, coast = (lat, lon) => lon * 111.32 * Math.cos((27 * Math.PI) / 180);
+  const mean = (km) => {
+    const lon = km / (111.32 * Math.cos((27 * Math.PI) / 180));
+    let s = 0, n = 0;
+    for (let d = 1; d <= 30; d++) for (let lat = 26.5; lat <= 27.5; lat += 0.1) {
+      s += weatherAt(lat, lon, Date.UTC(2026, 6, d, 15) / 1000, flat, coast).cover; n++; // 3 pm solar at 0°
+    }
+    return s / n;
+  };
+  const b = (await import("../web/js/weather.js")).seaBreeze(27, 0, Date.UTC(2026, 6, 1, 15) / 1000);
+  const line = mean(b.front), behind = mean(b.front - 15), sea = mean(-15), far = mean(150);
+  assert.ok(line > far + 0.25, JSON.stringify({ line, far }));
+  assert.ok(behind < far && sea < far, JSON.stringify({ behind, sea, far }));
+  // Without a coast function nothing changes.
+  const t = Date.UTC(2026, 6, 1, 15) / 1000;
+  assert.equal(weatherAt(27, 0.3, t, flat).cover, weatherAt(27, 0.3, t, flat, null).cover);
 });
