@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT } from "./weather.js";
+import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, declination } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -57,9 +57,10 @@ const fragmentShader = /* glsl */ `
   varying vec2 vUv;
 
   #define TWO_R ${(2 * R_EARTH).toFixed(1)}
-  uniform sampler2D tOro; // the land around: height and broad height
+  uniform sampler2D tOro; // the land around: height, broad height, distance to the shore
   uniform vec4 uOro;       // its west and north edges (frame x, z), its width (m), whether it's loaded
   uniform vec2 uSlab;      // the lowest cloud base and highest top anywhere in it
+  uniform float uUtcH, uDecl; // the hour (UTC) and the sun's declination (degrees), for the breezes
   #define BASE0 ${CLOUD_BASE.toFixed(1)}
   #define LENS_C ${LENS_C.toFixed(2)}
   #define LENS_FOOT0 ${LENS_FOOT[0].toFixed(2)}
@@ -90,6 +91,13 @@ const fragmentShader = /* glsl */ `
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec2(0.0);
     return texture(tOro, uv).rg * ${OROGRAPHY_M.toFixed(1)};
   }
+  // The signed distance to the shore at a frame point (km, land +, sea -); "far out to sea" outside the texture.
+  float coastAt(vec2 xz) {
+    if (uOro.w < 0.5) return -${BREEZE_FAR.toFixed(1)};
+    vec2 uv = (xz - uOro.xy) / uOro.z;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -${BREEZE_FAR.toFixed(1)};
+    return (texture(tOro, uv).b * 255.0 - 128.0) * 0.5;
+  }
   void weather(vec2 q, float lat, vec2 xz, out float cover, out float storm, out float base) {
     float n = 0.65 * texture(tWeather, q / ${WEATHER_KM[0].toFixed(1)}).r + 0.35 * texture(tWeather, q / ${WEATHER_KM[1].toFixed(1)} + 0.37).r;
     float c = cloudiness(lat);
@@ -97,6 +105,23 @@ const fragmentShader = /* glsl */ `
     float tropic = 1.0 - smoothstep(12.0, 25.0, abs(lat));
     storm = smoothstep(0.7, 0.88, n) * tropic * 0.9 + smoothstep(0.8, 0.95, n) * (1.0 - tropic) * 0.5;
     if (storm > 0.0) storm *= smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r); // storms come in cells ~10 km across
+    // Sea breezes (as weather.js): an afternoon line of cumulus creeping inland from the shore,
+    // clear sea air behind it and over the coastal sea; a weaker land-breeze line offshore at night.
+    float coast = coastAt(xz);
+    if (coast > -${BREEZE_FAR.toFixed(1)}) {
+      float hour = mod(uUtcH + (uLon0 + xz.x / uKx) / 15.0, 24.0);
+      float season = smoothstep(0.35, 0.85, cos(radians(lat - uDecl)));
+      float day = season * smoothstep(9.5, 13.0, hour) * (1.0 - smoothstep(17.5, 20.0, hour));
+      float night = 0.6 * season * (hour < 12.0 ? 1.0 - smoothstep(6.0, 9.0, hour) : smoothstep(21.0, 24.0, hour));
+      float front = 3.0 + 37.0 * smoothstep(10.0, 18.0, hour);
+      float dl = (coast - front) / 7.0, doff = (coast + 12.0) / 6.0;
+      float line = coast > 0.0 ? day * exp(-dl * dl) : 0.0;
+      float off = coast < 0.0 ? night * exp(-doff * doff) : 0.0;
+      float mul = 1.0 - (coast > 0.0 ? 0.55 * day * (1.0 - smoothstep(front - 9.0, front - 3.0, coast)) : 0.5 * day * (1.0 - smoothstep(25.0, 45.0, -coast)));
+      cover = min(1.0, cover * mul + 0.5 * line + 0.3 * off);
+      float cellv = line > 0.01 ? smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r) : 0.0;
+      storm = min(1.0, storm * mul + 0.6 * line * smoothstep(0.55, 0.9, cover) * (1.0 - smoothstep(28.0, 40.0, abs(lat))) * cellv);
+    }
     // Orography (as weather.js): windward slopes cloud up and rain, lee sides dry out.
     float here = land(xz).g, w = windSign(lat);
     float up12 = land(xz - vec2(w * ${UPWIND_M[0].toFixed(1)}, 0.0)).g;
@@ -459,7 +484,7 @@ export function buildSkyShader() {
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
     uPlanetCols: U([0xb9b4d6, 0xfff1c4, 0xff5a3c, 0xe8b886, 0xf3dc8a, 0x8ff3ff, 0x4f6dff, 0xc98bb3].map((h) => new THREE.Color(h))),
-    tOro: U(null), uOro: U(new THREE.Vector4(0, 0, 1, 0)), uSlab: U(new THREE.Vector2(CLOUD_BASE, CLOUD_BASE + 8500)),
+    tOro: U(null), uOro: U(new THREE.Vector4(0, 0, 1, 0)), uUtcH: U(0), uDecl: U(0), uSlab: U(new THREE.Vector2(CLOUD_BASE, CLOUD_BASE + 8500)),
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
@@ -522,6 +547,8 @@ export function buildSkyShader() {
       uniforms.uKx.value = R_EARTH * Math.cos(frame.lat0 * DEG) * DEG;
       uniforms.uWindKm.value = windKm(unix);
       uniforms.uTime.value = unix % 3600;
+      uniforms.uUtcH.value = (unix / 3600) % 24;
+      uniforms.uDecl.value = declination(unix);
       uniforms.uClouds.value = clouds ? 1 : 0;
       uniforms.uUnder.value = underwater ? 1 : 0;
       uniforms.uSteps.value = Math.max(8, Math.min(64, Math.round(steps)));
@@ -532,11 +559,11 @@ export function buildSkyShader() {
       uniforms.uLogFar.value = Math.log2(camera.far + 1);
       return horizon;
     },
-    /** A new world: give the sky the land around it (±240 km), for orographic clouds and their bases. */
+    /** A new world: give the sky the land around it (±240 km), for orographic clouds and their bases, and its shores for the breezes. */
     setWorld(terrain) {
       const SPAN = 480000, SIZE = 128, x0 = -SPAN / 2, z0 = -SPAN / 2;
       const o = makeOrography(terrain.heightAt, x0, z0, SPAN, SIZE);
-      const tex = new THREE.DataTexture(o.data, SIZE, SIZE, THREE.RGFormat, THREE.UnsignedByteType);
+      const tex = new THREE.DataTexture(o.data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
       tex.minFilter = tex.magFilter = THREE.LinearFilter;
       tex.unpackAlignment = 1;
       tex.needsUpdate = true;
