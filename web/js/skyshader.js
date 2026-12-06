@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, declination } from "./weather.js";
+import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -60,6 +60,7 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D tOro; // the land around: height, broad height, distance to the shore
   uniform vec4 uOro;       // its west and north edges (frame x, z), its width (m), whether it's loaded
   uniform vec2 uSlab;      // the lowest cloud base and highest top anywhere in it
+  uniform float uMonsoon; // how far through the northern summer the rains are (-1..1), for the monsoon
   uniform float uUtcH, uDecl; // the hour (UTC) and the sun's declination (degrees), for the breezes
   #define BASE0 ${CLOUD_BASE.toFixed(1)}
   #define LENS_C ${LENS_C.toFixed(2)}
@@ -100,14 +101,18 @@ const fragmentShader = /* glsl */ `
   }
   void weather(vec2 q, float lat, vec2 xz, out float cover, out float storm, out float base) {
     float n = 0.65 * texture(tWeather, q / ${WEATHER_KM[0].toFixed(1)}).r + 0.35 * texture(tWeather, q / ${WEATHER_KM[1].toFixed(1)} + 0.37).r;
-    float c = cloudiness(lat);
+    // The monsoon (as weather.js): over the land and the sea beside it, the rains reach further from the
+    // equator in that hemisphere's summer and draw back in its winter.
+    float coast = coastAt(xz);
+    float hs = uMonsoon * (lat < 0.0 ? -1.0 : 1.0);
+    float edge = ${RAIN_EDGE.toFixed(1)} + smoothstep(-${MONSOON_SEA.toFixed(1)}, 10.0, coast) * (hs > 0.0 ? ${MONSOON_REACH[1].toFixed(1)} : ${MONSOON_REACH[0].toFixed(1)}) * hs;
+    float c = abs(lat) >= 35.0 ? cloudiness(lat) : 0.55 - 0.37 * smoothstep(edge - 1.5, edge + 1.5, abs(lat));
     cover = smoothstep(1.0 - c - 0.1, 1.0 - c + 0.3, n);
-    float tropic = 1.0 - smoothstep(12.0, 25.0, abs(lat));
+    float tropic = 1.0 - smoothstep(edge, edge + 13.0, abs(lat));
     storm = smoothstep(0.7, 0.88, n) * tropic * 0.9 + smoothstep(0.8, 0.95, n) * (1.0 - tropic) * 0.5;
     if (storm > 0.0) storm *= smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r); // storms come in cells ~10 km across
     // Sea breezes (as weather.js): an afternoon line of cumulus creeping inland from the shore,
     // clear sea air behind it and over the coastal sea; a weaker land-breeze line offshore at night.
-    float coast = coastAt(xz);
     if (coast > -${BREEZE_FAR.toFixed(1)}) {
       float hour = mod(uUtcH + (uLon0 + xz.x / uKx) / 15.0, 24.0);
       float season = smoothstep(0.35, 0.85, cos(radians(lat - uDecl)));
@@ -473,6 +478,7 @@ export function buildSkyShader() {
   // The opaque world goes here first: colour (sRGB-encoded storage, linear values) and depth.
   const rt = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1), colorSpace: THREE.SRGBColorSpace, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const U = (value) => ({ value });
+  let shore = null; // the terrain texture's bytes, kept for coastAt()
   const uniforms = {
     tScene: U(rt.texture), tDepth: U(rt.depthTexture), tWeather: U(weather), tNoise: U(noise),
     uInvProj: U(new THREE.Matrix4()), uCamWorld: U(new THREE.Matrix4()), uCam: U(new THREE.Vector3()), uLogFar: U(1),
@@ -484,7 +490,7 @@ export function buildSkyShader() {
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
     uPlanetCols: U([0xb9b4d6, 0xfff1c4, 0xff5a3c, 0xe8b886, 0xf3dc8a, 0x8ff3ff, 0x4f6dff, 0xc98bb3].map((h) => new THREE.Color(h))),
-    tOro: U(null), uOro: U(new THREE.Vector4(0, 0, 1, 0)), uUtcH: U(0), uDecl: U(0), uSlab: U(new THREE.Vector2(CLOUD_BASE, CLOUD_BASE + 8500)),
+    tOro: U(null), uOro: U(new THREE.Vector4(0, 0, 1, 0)), uUtcH: U(0), uDecl: U(0), uMonsoon: U(0), uSlab: U(new THREE.Vector2(CLOUD_BASE, CLOUD_BASE + 8500)),
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
@@ -549,6 +555,7 @@ export function buildSkyShader() {
       uniforms.uTime.value = unix % 3600;
       uniforms.uUtcH.value = (unix / 3600) % 24;
       uniforms.uDecl.value = declination(unix);
+      uniforms.uMonsoon.value = declination(unix - MONSOON_LAG) / 23.44;
       uniforms.uClouds.value = clouds ? 1 : 0;
       uniforms.uUnder.value = underwater ? 1 : 0;
       uniforms.uSteps.value = Math.max(8, Math.min(64, Math.round(steps)));
@@ -558,6 +565,13 @@ export function buildSkyShader() {
       uniforms.uCam.value.copy(camera.position);
       uniforms.uLogFar.value = Math.log2(camera.far + 1);
       return horizon;
+    },
+    /** The signed distance to the shore at a world point (km, land +, sea -), from the terrain the sky was given. */
+    coastAt(x, z) {
+      if (!shore) return -BREEZE_FAR;
+      const i = Math.round(((x - shore.x0) / shore.span) * (shore.size - 1)), j = Math.round(((z - shore.z0) / shore.span) * (shore.size - 1));
+      if (i < 0 || j < 0 || i >= shore.size || j >= shore.size) return -BREEZE_FAR;
+      return (shore.data[(j * shore.size + i) * 4 + 2] - 128) / 2;
     },
     /** A new world: give the sky the land around it (±240 km), for orographic clouds and their bases, and its shores for the breezes. */
     setWorld(terrain) {
@@ -570,6 +584,7 @@ export function buildSkyShader() {
       uniforms.tOro.value?.dispose();
       uniforms.tOro.value = tex;
       uniforms.uOro.value.set(x0, z0, SPAN, 1);
+      shore = { data: o.data, x0, z0, span: SPAN, size: SIZE };
       uniforms.uSlab.value.set(CLOUD_BASE + o.min, CLOUD_BASE + o.max + 8500);
     },
     /** Opaque world into the texture; sky and clouds to the screen; then the transparent things. */

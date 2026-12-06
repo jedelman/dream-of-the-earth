@@ -1,6 +1,7 @@
 // Dream of the Earth, single-player: a low-poly piece of the real Earth near a
 // ley node, its real sun, the golden highways you can ride, and one creature.
 import * as THREE from "three";
+import { seasonAt, seasonLine } from "./weather.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
 import { sunPosition, sunDirection } from "./sun.js";
@@ -434,6 +435,18 @@ function discoverPlaces() {
   if (added) keepAtlas();
   knowBasin(ll);
   wade();
+  if (!state.ride) seasonHere(ll);
+}
+// Monsoons (12-06): where the year has a wet season and a dry one, you're told which it is when you come there (once for
+// each stretch of country, about 220 km, and again if the season has turned). The sky shows it; this names it.
+let seasonSaid = "";
+function seasonHere(ll) {
+  const s = seasonAt(ll.lat, realNow(), skyPass.coastAt(state.pos.x, state.pos.z));
+  const key = s ? `${s.kind}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}` : "";
+  window.__dream.season = s;
+  if (key === seasonSaid) return;
+  seasonSaid = key;
+  if (s) logLine(seasonLine(s), "sky");
 }
 // Inland water (11-14): rivers and lakes are water now, not land. Walking into one, you're told which (once, until you've
 // been out of it for a while), so a river has a name where you meet it.

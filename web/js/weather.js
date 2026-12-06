@@ -109,6 +109,48 @@ export function breezeCover(coast, b) {
   return { add: 0.5 * line + 0.3 * offshore, mul, line };
 }
 
+// Monsoons: the rains follow the sun. The belt of rising, raining air sits under the high sun,
+// about five weeks behind it (the land and sea take that long to warm), and over the continents
+// it swings far from the equator: in a hemisphere's summer the rains reach to 24° over land (the
+// Sahel, India, northern Australia, the Brazilian plateau) and in its winter they draw back to 6°,
+// so the savannas get a wet season and a dry one. Over the open sea the belt stays where it was.
+// "coast" is the signed distance to the shore in km (land +, sea -): the monsoon is over the land
+// and the sea beside it, fading out by MONSOON_SEA km offshore.
+export const MONSOON_LAG = 35 * 86400; // seconds the rains lag the sun
+export const RAIN_EDGE = 12; // degrees: where the doldrums end with no monsoon
+export const MONSOON_REACH = [6, 12]; // degrees the edge draws back in winter, and pushes out in summer
+export const MONSOON_SEA = 40; // km offshore where the monsoon has faded out
+/** How far through its summer a hemisphere's rains are: 1 at their height, -1 in the depth of the dry season. */
+export const rainSeason = (lat, unixSeconds) => (declination(unixSeconds - MONSOON_LAG) / 23.44) * (lat < 0 ? -1 : 1);
+/** The latitude (degrees from the equator) the rains reach at a place: RAIN_EDGE over the open sea. */
+export function rainEdge(lat, unixSeconds, coast = -BREEZE_FAR) {
+  const h = rainSeason(lat, unixSeconds), land = smoothstep(-MONSOON_SEA, 10, coast);
+  return RAIN_EDGE + land * (h > 0 ? MONSOON_REACH[1] : MONSOON_REACH[0]) * h;
+}
+/** How much of the air holds a cumulus (as cloudiness()), with the rains reaching to `edge` degrees. */
+export function beltCloud(lat, edge = RAIN_EDGE) {
+  const a = Math.abs(lat);
+  return a >= 35 ? cloudiness(lat) : 0.55 - 0.37 * smoothstep(edge - 1.5, edge + 1.5, a);
+}
+/**
+ * The season at a place that has a wet and a dry one: { kind: "wet" | "dry", toward: "north" | "south" }
+ * (where the rains have gone, or come from), or null where the year's rains don't change (the open sea,
+ * the equator, the deserts and everywhere poleward).
+ */
+export function seasonAt(lat, unixSeconds, coast) {
+  const land = smoothstep(-MONSOON_SEA, 10, coast);
+  const lo = beltCloud(lat, RAIN_EDGE - land * MONSOON_REACH[0]), hi = beltCloud(lat, RAIN_EDGE + land * MONSOON_REACH[1]);
+  if (hi - lo < 0.15) return null;
+  const wet = beltCloud(lat, rainEdge(lat, unixSeconds, coast)) > (lo + hi) / 2, north = lat >= 0;
+  return { kind: wet ? "wet" : "dry", toward: wet === north ? "north" : "south" };
+}
+/** What the log says of the season, on arriving somewhere that has one. */
+export function seasonLine(s) {
+  return s.kind === "wet"
+    ? `It's the wet season here: the rains have followed the sun ${s.toward}, and the monsoon is over this land.`
+    : `It's the dry season here: the rains have gone ${s.toward} with the sun. They'll be back when it returns.`;
+}
+
 /** Cover and storm with the breeze at `coast` km from the shore; in warm air the line grows storms, in cells. */
 export function breezed(cover, storm, lat, coast, b, cell = 1) {
   const k = breezeCover(coast, b);
@@ -121,20 +163,21 @@ export function breezed(cover, storm, lat, coast, b, cell = 1) {
  * The weather over a place: { n, cover (0..1), storm (0..1), base (m), top (m) }, and
  * with `broad`, the lenticulars: lens (strength 0..1) and crest (m).
  * broad(lat, lon), if given, is the broad (~15 km smoothed) land height there in metres;
- * coast(lat, lon), if given too, the signed distance to the shore in km (land +, sea -), for the breezes.
+ * coast(lat, lon), if given too, the signed distance to the shore in km (land +, sea -), for the breezes and the monsoon.
  */
 export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null) {
   const [qx, qz] = airKm(lat, lon, unixSeconds);
   const f = weatherField();
   const n = 0.65 * sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[0], qz / WEATHER_KM[0]) + 0.35 * sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[1] + 0.37, qz / WEATHER_KM[1] + 0.37);
-  const c = cloudiness(lat);
+  const shore = broad && coast ? coast(lat, lon) : -BREEZE_FAR;
+  const edge = rainEdge(lat, unixSeconds, shore), c = beltCloud(lat, edge); // the monsoon: the rains follow the sun
   let cover = smoothstep(1 - c - 0.1, 1 - c + 0.3, n);
-  const tropic = 1 - smoothstep(12, 25, Math.abs(lat));
+  const tropic = 1 - smoothstep(edge, edge + 13, Math.abs(lat));
   // Storms come in cells ~10 km across within the stormy patches.
   const cell = smoothstep(0.45, 0.75, sampleWrap2(f, WEATHER_SIZE, qx / 37 + 0.71, qz / 37 + 0.71));
   let storm = (smoothstep(0.7, 0.88, n) * tropic * 0.9 + smoothstep(0.8, 0.95, n) * (1 - tropic) * 0.5) * cell;
   if (!broad) return { n, cover, storm, base: CLOUD_BASE, top: CLOUD_BASE + 1200 + 2800 * cover + 6000 * storm };
-  if (coast) [cover, storm] = breezed(cover, storm, lat, coast(lat, lon), seaBreeze(lat, lon, unixSeconds), cell);
+  if (coast) [cover, storm] = breezed(cover, storm, lat, shore, seaBreeze(lat, lon, unixSeconds), cell);
   const here = Math.max(0, broad(lat, lon));
   const up = UPWIND_M.map((m) => Math.max(0, broad(lat, lon - (windSign(lat) * m) / (KM_PER_DEG * 1000 * Math.cos((lat * Math.PI) / 180)))));
   const local = here - up[0];
