@@ -182,3 +182,51 @@ test("the shore distance in the sky's terrain texture, and the breeze in weather
   const t = Date.UTC(2026, 6, 1, 15) / 1000;
   assert.equal(weatherAt(27, 0.3, t, flat).cover, weatherAt(27, 0.3, t, flat, null).cover);
 });
+
+test("monsoons: over land the rains follow the sun, five weeks behind it; the open sea keeps its belts", async () => {
+  const { rainEdge, rainSeason, beltCloud, seasonAt, seasonLine, RAIN_EDGE, MONSOON_REACH } = await import("../web/js/weather.js");
+  const day = (m, d) => Date.UTC(2026, m - 1, d) / 1000, INLAND = 64, SEA = -64;
+  // The season peaks about five weeks after the solstice, and is opposite in the two hemispheres.
+  assert.ok(rainSeason(20, day(7, 26)) > 0.99 && rainSeason(20, day(6, 21)) < rainSeason(20, day(7, 26)));
+  assert.ok(Math.abs(rainSeason(20, day(1, 25)) + rainSeason(-20, day(1, 25))) < 1e-9 && rainSeason(-20, day(1, 25)) > 0.99);
+  // With no land the edge never moves, and the sky is the zonal one (but for a soft edge to the doldrums).
+  for (const m of [1, 4, 7, 10]) assert.equal(rainEdge(15, day(m, 1), SEA), RAIN_EDGE);
+  for (const lat of [0, 5, 9, 15, 20, 30, 34, 36, 50, 70, -3, -20, -60]) assert.ok(Math.abs(beltCloud(lat) - cloudiness(lat)) < 1e-9, `lat ${lat}`);
+  assert.ok(beltCloud(11) < 0.55 && beltCloud(13) > 0.18 && beltCloud(11) > beltCloud(13), "a soft edge, not a step");
+  // Over land it reaches out in summer and draws back in winter, never past its limits.
+  for (let t = day(1, 1); t < day(12, 31); t += 5 * 86400) for (const lat of [18, -18]) {
+    const e = rainEdge(lat, t, INLAND);
+    assert.ok(e >= RAIN_EDGE - MONSOON_REACH[0] - 1e-9 && e <= RAIN_EDGE + MONSOON_REACH[1] + 1e-9);
+  }
+  // It fades out to sea: the coast has most of it, 40 km offshore none.
+  const peak = day(7, 26);
+  assert.ok(rainEdge(19, peak, 10) > 23.9 && rainEdge(19, peak, 0) > rainEdge(19, peak, -20) && rainEdge(19, peak, -40) === RAIN_EDGE);
+  // Real calendars, roughly: Mumbai (19° N) is wet from mid-June into September, Darwin (12.5° S) from November to April,
+  // Niamey (13.5° N) in the northern summer; Lagos (6.5° N) has a short dry season round January.
+  const wet = (lat, m, d) => seasonAt(lat, day(m, d), INLAND)?.kind === "wet";
+  assert.ok(!wet(19, 5, 20) && wet(19, 6, 25) && wet(19, 8, 15) && !wet(19, 10, 1) && !wet(19, 12, 6), "Mumbai");
+  assert.ok(wet(-12.5, 12, 6) && wet(-12.5, 2, 1) && !wet(-12.5, 5, 15) && !wet(-12.5, 7, 15) && !wet(-12.5, 10, 15), "Darwin");
+  assert.ok(wet(13.5, 7, 15) && !wet(13.5, 1, 15), "Niamey");
+  assert.ok(!wet(6.5, 1, 25) && wet(6.5, 7, 1), "Lagos");
+  // In the wet season the land is much cloudier than in the dry one, and stormier.
+  // (Averaged over a few latitudes: one row of the weather field is a thin sample.)
+  const sky = (lats, t) => {
+    let cover = 0, storm = 0, n = 0;
+    for (const lat of lats) for (let lon = 0; lon < 360; lon += 0.37) { const w = weatherAt(lat, lon, t, () => 300, () => INLAND); cover += w.cover; storm += w.storm; n++; }
+    return { cover: cover / n, storm: storm / n };
+  };
+  const INDIA = [16, 17.3, 18.1, 19, 20.2], aug = day(8, 1) + 9 * 3600, jan = day(1, 1) + 9 * 3600;
+  const wetSky = sky(INDIA, aug), drySky = sky(INDIA, jan);
+  assert.ok(wetSky.cover > drySky.cover * 1.8 && wetSky.storm > drySky.storm * 3, JSON.stringify({ wetSky, drySky }));
+  const doldrums = sky([1, 2.3, 3.1, 4, 5.2], aug); // the monsoon's sky is the doldrums' own, moved
+  assert.ok(Math.abs(wetSky.cover - doldrums.cover) < 0.12 && wetSky.storm > doldrums.storm * 0.5, JSON.stringify({ wetSky, doldrums }));
+  // Where the year's rains don't change there's no season to name: the equator, the Sahara, Europe, the open sea.
+  for (const [lat, coast] of [[0, INLAND], [3, INLAND], [28, INLAND], [48, INLAND], [15, SEA], [-15, -45]]) assert.equal(seasonAt(lat, peak, coast), null, `lat ${lat}`);
+  // The words say which way the rains went.
+  assert.deepEqual(seasonAt(19, day(8, 1), INLAND), { kind: "wet", toward: "north" });
+  assert.deepEqual(seasonAt(19, day(1, 1), INLAND), { kind: "dry", toward: "south" });
+  assert.deepEqual(seasonAt(-15, day(1, 20), INLAND), { kind: "wet", toward: "south" });
+  assert.deepEqual(seasonAt(-15, day(7, 20), INLAND), { kind: "dry", toward: "north" });
+  assert.match(seasonLine({ kind: "wet", toward: "south" }), /wet season.*followed the sun south/);
+  assert.match(seasonLine({ kind: "dry", toward: "north" }), /dry season.*gone north with the sun/);
+});

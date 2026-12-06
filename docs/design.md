@@ -2035,8 +2035,43 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        near Beira at 15:00 on 12-05 (`?born=land&lat=-19.75&lon=34.85&alt=400&heading=300`): the line inland, with a
        storm cell. Screenshots: `docs/shots/2026-12-05-sea-breezes/`. Headless cost: 12 against 12 fps (desktop,
        detail pinned at 25%).
-     - **Still not modelled:** monsoons, valley and mountain winds, lake breezes (lakes read as land), and the breeze
-       bending or being held back by the prevailing wind.
+     - **Still not modelled:** valley and mountain winds, lake breezes (lakes read as land), and the breeze
+       bending or being held back by the prevailing wind. Monsoons came 12-06 (below).
+   - **Monsoons (built 12-06, overnight):** from the same "not modelled" list, and from the sky shader's "storms are only
+     in the tropics and the mid-latitude storm tracks, not monsoons". The rains follow the sun.
+     - **What changes:** the belt of rising, raining air (the doldrums' cloudiness, 0.55, and the tropics' storms) ended
+       at 12° from the equator all year. Now, over land and the sea beside it, its edge moves with the season: out to
+       24° at the height of that hemisphere's summer, back to 6° in the depth of its winter. So the savannas, the Sahel,
+       India, northern Australia and the Brazilian plateau get a wet season (overcast, storm cells with rain shafts) and
+       a dry one (the subtropical highs' clear sky, 0.18).
+     - **Five weeks behind the sun:** the season is the sun's declination 35 days earlier (land and sea take that long
+       to warm), so the north's rains peak about 27 July and the south's about 25 January. With those two numbers the
+       calendars come out near the real ones (the model's own dates, worked out 12-06): Mumbai (19° N) wet from 3 June
+       to 21 September, Darwin (12.5° S) from 29 October to 25 April, Niamey (13.5° N) from 5 May to 20 October (the
+       real rains are shorter, June to September), Lagos (6.5° N) dry only from 28 December to 25 February.
+     - **Over the land only:** the reach is scaled by the shore distance the sea breezes added (full from 10 km inland,
+       fading to nothing 40 km offshore), so a monsoon coast has it and the open ocean's belts are exactly as before.
+       Outside the sky's ±240 km terrain texture there's none.
+     - **A softer edge:** the doldrums used to stop in a step at 12°; the edge is now a 3° ramp, everywhere.
+     - **It's named when you arrive:** where the year has a wet season and a dry one, the log says which, once for each
+       stretch of country (about 220 km) and again if the season has turned: "It's the wet season here: the rains have
+       followed the sun south, and the monsoon is over this land." / "It's the dry season here: the rains have gone north
+       with the sun. They'll be back when it returns." Nowhere else says anything (the equator, the deserts, the
+       mid-latitudes, the open sea).
+     - **Code:** `rainSeason`, `rainEdge`, `beltCloud`, `seasonAt` and `seasonLine` in `weather.js` (tested in
+       `test/clouds.test.js`), mirrored in the sky shader's `weather()` (uniform `uMonsoon`); `seasonHere` in `main.js`;
+       `skyPass.coastAt` reads the shore distance back from the terrain texture. `__dream.season` for checks. Nothing
+       stored or sent; no new data, records, lexicons or scopes.
+     - **Seen (headless, desktop and Pixel 7, no page errors):** south of Darwin on the real date, 12-06
+       (`?born=land&lat=-13.2&lon=131.1&alt=400&heading=180`): overcast, the wet line; the same place with the browser's
+       clock at 15 July 2027: a clear sky, the dry line. Inland of Mumbai (`?born=land&lat=19.3&lon=73.3&alt=400&heading=90`)
+       on 12-06: clear, dry; at 1 August 2027: overcast, wet. Screenshots: `docs/shots/2026-12-06-monsoons/`.
+     - **Not true to life, on purpose or for now:** the same reach on every continent (the real monsoon goes to 30° N
+       over India and barely past 18° in the Sahel); the marine rain belt doesn't move (the real one sits a few degrees
+       north all year); the prevailing wind doesn't reverse, so the orographic rain still falls on the trade-wind side
+       (the Western Ghats' wet side should be the west in summer); the land's colours don't change with the season (a
+       dry-season savanna is as green as a wet one).
+     - **Still not modelled:** valley and mountain winds, lake breezes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
