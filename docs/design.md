@@ -2068,10 +2068,45 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        on 12-06: clear, dry; at 1 August 2027: overcast, wet. Screenshots: `docs/shots/2026-12-06-monsoons/`.
      - **Not true to life, on purpose or for now:** the same reach on every continent (the real monsoon goes to 30° N
        over India and barely past 18° in the Sahel); the marine rain belt doesn't move (the real one sits a few degrees
-       north all year); the prevailing wind doesn't reverse, so the orographic rain still falls on the trade-wind side
-       (the Western Ghats' wet side should be the west in summer); the land's colours don't change with the season (a
+       north all year); the prevailing wind didn't reverse (it does since 12-07, below); the land's colours don't change with the season (a
        dry-season savanna is as green as a wet one).
      - **Still not modelled:** valley and mountain winds, lake breezes.
+   - **Monsoon winds (built 12-07, overnight):** from the monsoons' own "not true to life" list: "the prevailing wind
+     doesn't reverse, so the orographic rain still falls on the trade-wind side (the Western Ghats' wet side should be
+     the west in summer)".
+     - **What changes:** in the wet season the low wind swings round to blow from the west, and the weather's mountains
+       take their wind from it: the lift, cloud and rain move to the west slopes, the lee and the rain shadow to the
+       east, and the lenticulars stand downwind on that side. In the dry season the trades are back and it's the other
+       way round, as before.
+     - **Where and when (`monsoonWind`, 0..1):** where the rains are (inside the moving edge, and not within 3° of the
+       equator, fully from 6°), over the land and the sea beside it (the same shore scaling as the rains), turning as
+       the season goes from 0.15 to 0.45 of its height (a few weeks). While it turns, the mountains' weather is a mix
+       of both winds, so nothing jumps from one day to the next.
+     - **Only from Africa to Australia** (longitudes 18° W to 160° E, fading over a few degrees of ocean at each end):
+       India's south-west monsoon, West Africa's, the north-west monsoon of northern Australia, Indonesia and northern
+       Madagascar. The Americas' rains come in on the trades, from the Atlantic and across the Amazon, so the Andes
+       keep their wet side to the east all year (and the Peruvian coast stays in the lee). My reading of the
+       climatology, from memory, not from a source checked tonight **(unverified)**.
+     - **The words:** the wet-season line gains a sentence where the wind has turned: "It's the wet season here: the
+       rains have followed the sun south, and the monsoon is over this land. The wind has swung round with it, and
+       blows from the west."
+     - **Code:** `monsoonWind`, `MONSOON_WIND`, `MONSOON_LON` in `weather.js`; `weatherAt` runs its mountains in either
+       wind (`inWind`) and returns `west`; `seasonAt(lat, unix, coast, lon)` returns `west`; the sky shader mirrors it
+       (`inWind`; the upwind texture reads are doubled only where the wind is mid-turn). Tested in
+       `test/clouds.test.js` (a Ghats-like range: west slope cloudier in August, lee in January; the Americas and the
+       Pacific keep the trades; no day-to-day jump). Nothing stored or sent; no new data, records, lexicons or scopes.
+     - **Measured (12-07, in the page, on the real terrain, the new code against `main`, mean cover over four days
+       across an 80 km band):** northern Madagascar (14° S, the Tsaratanana massif) on the real date: the west slopes
+       0.23 → 0.37, the east side 0.35 → 0.26. The Western Ghats at 13.2° N on 1 August 2027: the coastal slope 0.57 →
+       0.66, the plateau unchanged. The Ghats' change is small because the sky's terrain is blurred over 15 km, which
+       flattens a steep scarp, and the wet-season sky is already more than half cloud.
+     - **Seen (headless, desktop and Pixel 7, no page errors):** both sides of each range, before and after:
+       `docs/shots/2026-12-07-monsoon-winds/`. In a single frame the difference is slight; the numbers above show it
+       better than the pictures do.
+     - **Not true to life:** the cloud field itself still drifts west on the trades (reversing the drift would tear
+       the field at every coast); the wind is still only east or west, so a range that runs east-west (the Himalaya's
+       front, Java) gets nothing from a monsoon that really blows across it; one longitude rule stands in for the
+       real pattern.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
