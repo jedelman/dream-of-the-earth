@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA } from "./weather.js";
+import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -99,6 +99,25 @@ const fragmentShader = /* glsl */ `
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -${BREEZE_FAR.toFixed(1)};
     return (texture(tOro, uv).b * 255.0 - 128.0) * 0.5;
   }
+  // The mountains in a wind blowing toward the east (w = 1) or the west (-1): windward slopes cloud up
+  // and rain, lee sides dry out; standing waves over and downwind of a range on moist days.
+  // Returns (cover, storm, the ridge top upwind, how strong the lenticulars are).
+  vec4 inWind(vec2 xz, float w, float here, float moist, float cover, float storm) {
+    float up12 = land(xz - vec2(w * ${UPWIND_M[0].toFixed(1)}, 0.0)).g;
+    float up40 = land(xz - vec2(w * ${UPWIND_M[1].toFixed(1)}, 0.0)).g;
+    float up70 = land(xz - vec2(w * ${UPWIND_M[2].toFixed(1)}, 0.0)).g;
+    float up100 = land(xz - vec2(w * ${UPWIND_M[3].toFixed(1)}, 0.0)).g;
+    float local = here - up12;
+    float lift = local < 0.0 ? local : max(local, 0.6 * (here - up40));
+    float barrier = max(max(up12, up40), max(up70, up100)) - here;
+    cover = min(1.0, cover + 0.5 * smoothstep(100.0, 1200.0, lift));
+    cover *= 1.0 - 0.85 * smoothstep(100.0, 1200.0, -lift);
+    cover *= 1.0 - 0.6 * smoothstep(600.0, 2000.0, barrier);
+    storm = min(1.0, storm + 0.7 * smoothstep(500.0, 1800.0, lift) * cover) * (1.0 - smoothstep(600.0, 2000.0, barrier));
+    float crest = max(here, max(up12, up40));
+    float rise = crest - min(here, min(up70, up100));
+    return vec4(cover, storm, crest, smoothstep(800.0, 2000.0, rise) * smoothstep(0.42, 0.62, moist) * (1.0 - storm) * (1.0 - 0.8 * smoothstep(0.6, 0.9, cover)));
+  }
   void weather(vec2 q, float lat, vec2 xz, out float cover, out float storm, out float base) {
     float n = 0.65 * texture(tWeather, q / ${WEATHER_KM[0].toFixed(1)}).r + 0.35 * texture(tWeather, q / ${WEATHER_KM[1].toFixed(1)} + 0.37).r;
     // The monsoon (as weather.js): over the land and the sea beside it, the rains reach further from the
@@ -127,25 +146,16 @@ const fragmentShader = /* glsl */ `
       float cellv = line > 0.01 ? smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r) : 0.0;
       storm = min(1.0, storm * mul + 0.6 * line * smoothstep(0.55, 0.9, cover) * (1.0 - smoothstep(28.0, 40.0, abs(lat))) * cellv);
     }
-    // Orography (as weather.js): windward slopes cloud up and rain, lee sides dry out.
-    float here = land(xz).g, w = windSign(lat);
-    float up12 = land(xz - vec2(w * ${UPWIND_M[0].toFixed(1)}, 0.0)).g;
-    float up40 = land(xz - vec2(w * ${UPWIND_M[1].toFixed(1)}, 0.0)).g;
-    float up70 = land(xz - vec2(w * ${UPWIND_M[2].toFixed(1)}, 0.0)).g;
-    float up100 = land(xz - vec2(w * ${UPWIND_M[3].toFixed(1)}, 0.0)).g;
-    float local = here - up12;
-    float lift = local < 0.0 ? local : max(local, 0.6 * (here - up40));
-    float barrier = max(max(up12, up40), max(up70, up100)) - here;
-    cover = min(1.0, cover + 0.5 * smoothstep(100.0, 1200.0, lift));
-    cover *= 1.0 - 0.85 * smoothstep(100.0, 1200.0, -lift);
-    cover *= 1.0 - 0.6 * smoothstep(600.0, 2000.0, barrier);
-    storm = min(1.0, storm + 0.7 * smoothstep(500.0, 1800.0, lift) * cover) * (1.0 - smoothstep(600.0, 2000.0, barrier));
-    base = BASE0 + here; // the base rides the broad land; peaks poke up into it
-    // Lenticulars (as weather.js): standing waves over and downwind of a range, on moist days.
-    gCrest = max(here, max(up12, up40));
+    // Orography and lenticulars (as weather.js), in the prevailing wind, or the monsoon's westerly
+    // (where the rains are, over the land from Africa to Australia, once the wet season is under way), or a mix while it turns.
+    float here = land(xz).g;
     float moist = texture(tWeather, q / ${WEATHER_KM[0].toFixed(1)} + vec2(0.19, 0.53)).r;
-    float rise = gCrest - min(here, min(up70, up100));
-    gLens = smoothstep(800.0, 2000.0, rise) * smoothstep(0.42, 0.62, moist) * (1.0 - storm) * (1.0 - 0.8 * smoothstep(0.6, 0.9, cover));
+    float al = abs(lat), lon = mod(uLon0 + xz.x / uKx + 180.0, 360.0) - 180.0;
+    float mw = smoothstep(${MONSOON_LON[0].toFixed(1)}, ${MONSOON_LON[1].toFixed(1)}, lon) * (1.0 - smoothstep(${MONSOON_LON[2].toFixed(1)}, ${MONSOON_LON[3].toFixed(1)}, lon)) * smoothstep(-${MONSOON_SEA.toFixed(1)}, 10.0, coast) * smoothstep(${MONSOON_WIND[0].toFixed(2)}, ${MONSOON_WIND[1].toFixed(2)}, hs) * smoothstep(3.0, 6.0, al) * (1.0 - smoothstep(edge - 1.5, edge + 1.5, al));
+    vec4 o = inWind(xz, mw > 0.99 ? 1.0 : windSign(lat), here, moist, cover, storm);
+    if (mw > 0.01 && mw <= 0.99) o = mix(o, inWind(xz, 1.0, here, moist, cover, storm), mw);
+    cover = o.x; storm = o.y; gCrest = o.z; gLens = o.w;
+    base = BASE0 + here; // the base rides the broad land; peaks poke up into it
   }
   // How full a lens is at air point q (0..1, after weather() there): the waves are fixed to the
   // ground, so undo the wind to find where along it we are; noise breaks each band into lenses

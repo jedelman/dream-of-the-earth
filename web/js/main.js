@@ -441,8 +441,8 @@ function discoverPlaces() {
 // each stretch of country, about 220 km, and again if the season has turned). The sky shows it; this names it.
 let seasonSaid = "";
 function seasonHere(ll) {
-  const s = seasonAt(ll.lat, realNow(), skyPass.coastAt(state.pos.x, state.pos.z));
-  const key = s ? `${s.kind}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}` : "";
+  const s = seasonAt(ll.lat, realNow(), skyPass.coastAt(state.pos.x, state.pos.z), ll.lon);
+  const key = s ? `${s.kind}${s.west ? "w" : ""}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}` : "";
   window.__dream.season = s;
   if (key === seasonSaid) return;
   seasonSaid = key;

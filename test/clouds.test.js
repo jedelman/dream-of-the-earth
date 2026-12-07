@@ -223,10 +223,60 @@ test("monsoons: over land the rains follow the sun, five weeks behind it; the op
   // Where the year's rains don't change there's no season to name: the equator, the Sahara, Europe, the open sea.
   for (const [lat, coast] of [[0, INLAND], [3, INLAND], [28, INLAND], [48, INLAND], [15, SEA], [-15, -45]]) assert.equal(seasonAt(lat, peak, coast), null, `lat ${lat}`);
   // The words say which way the rains went.
-  assert.deepEqual(seasonAt(19, day(8, 1), INLAND), { kind: "wet", toward: "north" });
-  assert.deepEqual(seasonAt(19, day(1, 1), INLAND), { kind: "dry", toward: "south" });
-  assert.deepEqual(seasonAt(-15, day(1, 20), INLAND), { kind: "wet", toward: "south" });
-  assert.deepEqual(seasonAt(-15, day(7, 20), INLAND), { kind: "dry", toward: "north" });
+  assert.deepEqual(seasonAt(19, day(8, 1), INLAND, 75), { kind: "wet", toward: "north", west: true });
+  assert.deepEqual(seasonAt(19, day(1, 1), INLAND), { kind: "dry", toward: "south", west: false });
+  assert.deepEqual(seasonAt(-15, day(1, 20), INLAND, 131), { kind: "wet", toward: "south", west: true });
+  assert.deepEqual(seasonAt(-15, day(7, 20), INLAND), { kind: "dry", toward: "north", west: false });
   assert.match(seasonLine({ kind: "wet", toward: "south" }), /wet season.*followed the sun south/);
   assert.match(seasonLine({ kind: "dry", toward: "north" }), /dry season.*gone north with the sun/);
+});
+
+test("monsoon winds: in the wet season the wind swings round to the west, and the rain moves to the range's other side", async () => {
+  const { monsoonWind, seasonAt, seasonLine, rainEdge } = await import("../web/js/weather.js");
+  const day = (m, d) => Date.UTC(2026, m - 1, d) / 1000, INLAND = 64, SEA = -64;
+  const aug = day(8, 1), jan = day(1, 1);
+  // Over monsoon land in its wet season, and nowhere else: not in the dry season, the open sea, the equator,
+  // the deserts beyond the rains, or the mid-latitudes.
+  assert.ok(monsoonWind(15, 75, aug, INLAND) > 0.99 && monsoonWind(-14, 131, day(1, 25), INLAND) > 0.99 && monsoonWind(10, -10, aug, INLAND) > 0.99 && monsoonWind(-14, 131 + 360, day(1, 25), INLAND) > 0.99);
+  for (const [lat, t, coast] of [[15, jan, INLAND], [15, aug, SEA], [15, aug, -45], [0, aug, INLAND], [2.5, aug, INLAND], [28, aug, INLAND], [45, aug, INLAND], [-14, aug, INLAND]])
+    assert.equal(monsoonWind(lat, 75, t, coast), 0, `lat ${lat}`);
+  // The Americas keep the trades: the Andes' wet side stays the east, and so do the Pacific islands.
+  for (const [lat, lon, t] of [[-13, -72, day(1, 25)], [-15, -47, day(1, 25)], [15, -90, aug], [9, -66, aug], [-17, 178, day(1, 25)], [-17, -150, day(1, 25)]])
+    assert.equal(monsoonWind(lat, lon, t, INLAND), 0, `${lat}, ${lon}`);
+  assert.equal(seasonAt(-13, day(1, 25), INLAND, -72).west, false);
+  assert.equal(seasonAt(19, aug, INLAND).west, false, "no longitude, no wind named");
+  // Always 0..1, and it turns over weeks, not in a day: no jump from one day to the next, or across the equator.
+  for (const lat of [-20, -9, 5, 12, 19, 23]) {
+    let last = monsoonWind(lat, 75, jan, INLAND);
+    for (let t = jan; t < jan + 366 * 86400; t += 86400) {
+      const m = monsoonWind(lat, 75, t, INLAND);
+      assert.ok(m >= 0 && m <= 1 && Math.abs(m - last) < 0.12, `lat ${lat}: ${last} -> ${m}`);
+      last = m;
+    }
+  }
+  assert.ok(monsoonWind(0.1, 75, aug, INLAND) === 0 && monsoonWind(-0.1, 75, day(1, 25), INLAND) === 0);
+  // It only blows where the rains have come.
+  for (const lat of [8, 14, 20, 26]) if (monsoonWind(lat, 75, aug, INLAND) > 0.5) assert.ok(lat < rainEdge(lat, aug, INLAND));
+  // A range like the Western Ghats: the sea to the west, a 1,400 m crest 60 km inland, a plateau behind it.
+  const KM = 111.32 * Math.cos((15 * Math.PI) / 180);
+  const x = (lon) => (lon - 74) * KM; // km east of the shore
+  const ghats = (lat, lon) => { const k = x(lon); return k <= 0 ? 0 : k < 60 ? (1400 * k) / 60 : Math.max(600, 1400 - 40 * (k - 60)); };
+  const shore = (lat, lon) => Math.max(-64, Math.min(64, x(lon)));
+  const side = (kmEast, t) => {
+    let cover = 0, storm = 0, n = 0;
+    for (let lat = 13; lat <= 17; lat += 0.21) for (let h = 0; h < 24; h += 5) { const w = weatherAt(lat, 74 + kmEast / KM, t + h * 3600, ghats, shore); cover += w.cover; storm += w.storm; n++; }
+    return { cover: cover / n, storm: storm / n };
+  };
+  // August: the wet west slope, and the plateau in the lee is clearer. January: the trades come from the east,
+  // so the lift is on the plateau's side of the crest and the west slope is in the lee.
+  const westAug = side(40, aug), eastAug = side(75, aug), westJan = side(40, jan), eastJan = side(75, jan);
+  assert.ok(westAug.cover > eastAug.cover * 1.5, JSON.stringify({ westAug, eastAug }));
+  assert.ok(westJan.cover < eastJan.cover + 0.02, JSON.stringify({ westJan, eastJan }));
+  assert.ok(weatherAt(15, 74.4, aug, ghats, shore).west > 0.99 && weatherAt(15, 74.4, jan, ghats, shore).west === 0);
+  // Without the monsoon wind (a range in the trades all year), August's west slope would be the dry one.
+  assert.ok(westAug.cover > westJan.cover * 2, JSON.stringify({ westAug, westJan }));
+  // The words say so, in the wet season only.
+  assert.match(seasonLine(seasonAt(19, aug, INLAND, 75)), /wet season.*blows from the west/);
+  assert.doesNotMatch(seasonLine(seasonAt(19, jan, INLAND, 75)), /west/);
+  assert.doesNotMatch(seasonLine({ kind: "wet", toward: "north", west: false }), /west/);
 });

@@ -127,27 +127,45 @@ export function rainEdge(lat, unixSeconds, coast = -BREEZE_FAR) {
   const h = rainSeason(lat, unixSeconds), land = smoothstep(-MONSOON_SEA, 10, coast);
   return RAIN_EDGE + land * (h > 0 ? MONSOON_REACH[1] : MONSOON_REACH[0]) * h;
 }
+/**
+ * The monsoon wind (0..1): how far the low wind has swung round to blow from the west. The trades blow
+ * from the east all year over the open sea, but in the wet season the air is drawn in toward the heated
+ * land from the equator's side, and the Earth's turning bends it round to a westerly (India's south-west
+ * monsoon, West Africa's, northern Australia's north-west). So it blows where the rains are (inside
+ * `edge`), over the land and the sea beside it, once the wet season is under way, and not on the equator
+ * itself. Only from Africa to Australia (MONSOON_LON): the Americas' rains come in on the trades, from
+ * the Atlantic and the Amazon, so the Andes keep their wet side to the east all year. The weather's
+ * mountains (rain on the windward side, clear in the lee) take their wind from this.
+ */
+export const MONSOON_WIND = [0.15, 0.45]; // rainSeason: the wind starts to turn, and has turned
+export const MONSOON_LON = [-25, -18, 160, 170]; // degrees east: none west of the first, all between the middle two, none east of the last
+export function monsoonWind(lat, lon, unixSeconds, coast = -BREEZE_FAR) {
+  const a = Math.abs(lat), l = ((((lon + 180) % 360) + 360) % 360) - 180;
+  const h = rainSeason(lat, unixSeconds), edge = rainEdge(lat, unixSeconds, coast);
+  return smoothstep(-MONSOON_SEA, 10, coast) * smoothstep(MONSOON_WIND[0], MONSOON_WIND[1], h) * smoothstep(3, 6, a) * (1 - smoothstep(edge - 1.5, edge + 1.5, a))
+    * smoothstep(MONSOON_LON[0], MONSOON_LON[1], l) * (1 - smoothstep(MONSOON_LON[2], MONSOON_LON[3], l));
+}
 /** How much of the air holds a cumulus (as cloudiness()), with the rains reaching to `edge` degrees. */
 export function beltCloud(lat, edge = RAIN_EDGE) {
   const a = Math.abs(lat);
   return a >= 35 ? cloudiness(lat) : 0.55 - 0.37 * smoothstep(edge - 1.5, edge + 1.5, a);
 }
 /**
- * The season at a place that has a wet and a dry one: { kind: "wet" | "dry", toward: "north" | "south" }
- * (where the rains have gone, or come from), or null where the year's rains don't change (the open sea,
+ * The season at a place that has a wet and a dry one: { kind: "wet" | "dry", toward: "north" | "south", west }
+ * (where the rains have gone, or come from; west: the monsoon wind is blowing from the west, which needs `lon`), or null where the year's rains don't change (the open sea,
  * the equator, the deserts and everywhere poleward).
  */
-export function seasonAt(lat, unixSeconds, coast) {
+export function seasonAt(lat, unixSeconds, coast, lon = null) {
   const land = smoothstep(-MONSOON_SEA, 10, coast);
   const lo = beltCloud(lat, RAIN_EDGE - land * MONSOON_REACH[0]), hi = beltCloud(lat, RAIN_EDGE + land * MONSOON_REACH[1]);
   if (hi - lo < 0.15) return null;
   const wet = beltCloud(lat, rainEdge(lat, unixSeconds, coast)) > (lo + hi) / 2, north = lat >= 0;
-  return { kind: wet ? "wet" : "dry", toward: wet === north ? "north" : "south" };
+  return { kind: wet ? "wet" : "dry", toward: wet === north ? "north" : "south", west: wet && lon !== null && monsoonWind(lat, lon, unixSeconds, coast) > 0.5 };
 }
 /** What the log says of the season, on arriving somewhere that has one. */
 export function seasonLine(s) {
   return s.kind === "wet"
-    ? `It's the wet season here: the rains have followed the sun ${s.toward}, and the monsoon is over this land.`
+    ? `It's the wet season here: the rains have followed the sun ${s.toward}, and the monsoon is over this land.${s.west ? " The wind has swung round with it, and blows from the west." : ""}`
     : `It's the dry season here: the rains have gone ${s.toward} with the sun. They'll be back when it returns.`;
 }
 
@@ -161,7 +179,7 @@ export function breezed(cover, storm, lat, coast, b, cell = 1) {
 
 /**
  * The weather over a place: { n, cover (0..1), storm (0..1), base (m), top (m) }, and
- * with `broad`, the lenticulars: lens (strength 0..1) and crest (m).
+ * with `broad`, the lenticulars: lens (strength 0..1) and crest (m), and west (0..1, the monsoon wind).
  * broad(lat, lon), if given, is the broad (~15 km smoothed) land height there in metres;
  * coast(lat, lon), if given too, the signed distance to the shore in km (land +, sea -), for the breezes and the monsoon.
  */
@@ -179,14 +197,24 @@ export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null) {
   if (!broad) return { n, cover, storm, base: CLOUD_BASE, top: CLOUD_BASE + 1200 + 2800 * cover + 6000 * storm };
   if (coast) [cover, storm] = breezed(cover, storm, lat, shore, seaBreeze(lat, lon, unixSeconds), cell);
   const here = Math.max(0, broad(lat, lon));
-  const up = UPWIND_M.map((m) => Math.max(0, broad(lat, lon - (windSign(lat) * m) / (KM_PER_DEG * 1000 * Math.cos((lat * Math.PI) / 180)))));
-  const local = here - up[0];
-  const o = orographic(cover, storm, local < 0 ? local : Math.max(local, 0.6 * (here - up[1])), Math.max(...up) - here);
   const base = CLOUD_BASE + here; // the base rides the broad land; peaks poke up into it
-  const crest = Math.max(here, up[0], up[1]);
   const moist = sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[0] + 0.19, qz / WEATHER_KM[0] + 0.53);
-  const lens = lensStrength(crest, Math.min(here, up[2], up[3]), moist, o.cover, o.storm);
-  return { n, cover: o.cover, storm: o.storm, base, top: base + 1200 + 2800 * o.cover + 6000 * o.storm, lens, crest };
+  // The mountains, in a wind blowing toward the east (+1) or the west (-1).
+  const inWind = (sign) => {
+    const up = UPWIND_M.map((m) => Math.max(0, broad(lat, lon - (sign * m) / (KM_PER_DEG * 1000 * Math.cos((lat * Math.PI) / 180)))));
+    const local = here - up[0];
+    const o = orographic(cover, storm, local < 0 ? local : Math.max(local, 0.6 * (here - up[1])), Math.max(...up) - here);
+    const crest = Math.max(here, up[0], up[1]);
+    return { cover: o.cover, storm: o.storm, crest, lens: lensStrength(crest, Math.min(here, up[2], up[3]), moist, o.cover, o.storm) };
+  };
+  // The prevailing wind, or the monsoon's westerly, or while it turns a mix of both.
+  const m = coast ? monsoonWind(lat, lon, unixSeconds, shore) : 0;
+  let o = m > 0.99 ? inWind(1) : inWind(windSign(lat));
+  if (m > 0.01 && m <= 0.99) {
+    const w = inWind(1);
+    for (const k in o) o[k] += (w[k] - o[k]) * m;
+  }
+  return { n, cover: o.cover, storm: o.storm, base, top: base + 1200 + 2800 * o.cover + 6000 * o.storm, lens: o.lens, crest: o.crest, west: m };
 }
 
 /**
