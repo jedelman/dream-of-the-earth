@@ -481,27 +481,55 @@ const RIVER_LOOKS = {
   cold: [["little salmon", [0.6, 0.2, 0.62], [0.58, 0.08, 0.92]], ["little grayling", [0.65, 0.15, 0.5], [0.85, 0.35, 0.55]], ["little char", [0.55, 0.3, 0.38], [0.03, 0.8, 0.55]]],
 };
 
+// The salmon run (12-08, overnight; the river fish's "Next, maybe": "a salmon run in autumn (more leaps, all upstream) on
+// the bigger cold rivers"). North of minLat, in the northern autumn, the rivers fill with salmon home from the sea: more
+// fish, leaping more often and higher, every one of them upstream, in their spawning red. How strong the run is comes
+// from the date alone (a smooth rise and fall over `days` from day-of-year `start`, strongest at `peak` of the way), so
+// everyone by a river sees the same run. A simplification, from memory (unverified): real runs differ by species and
+// river (Pacific salmon from summer, Atlantic salmon spawning into winter), and not every northern river has one.
+// minLat: degrees north; start: day of the year it begins (18 Aug); days: how long it lasts; chance: of a river cell
+// holding a fish at the run's height (RIVER_FISH.chance otherwise); share: of the river's own fish that are salmon at
+// the height; period: seconds between a salmon's leaps; spread: radians either side of straight upstream; big: a
+// salmon's size against the river's own fish (its leap grows with it); max: how many fish near you at most.
+export const RUN = { minLat: 45, start: 230, days: 95, peak: 0.45, chance: 0.9, share: 0.85, period: [3.5, 8], spread: 0.12, big: 1.4, max: 40 };
+export const RUN_LOOK = ["little salmon", [0.99, 0.72, 0.46], [0.36, 0.45, 0.3]]; // red flanks, a dark green head and back
+
+/** How strong the salmon run is at (lat, unix seconds): 0 (none) .. 1 (its height). The same on every phone. */
+export function runStrength(lat, unix) {
+  if (!(lat >= RUN.minLat)) return 0;
+  const d = ((unix / 86400 / 365.2422) % 1 + 1) % 1 * 365.2422; // day of the year, near enough
+  const u = (d - RUN.start) / RUN.days;
+  if (u <= 0 || u >= 1) return 0;
+  // A smooth hump, 0 at both ends, 1 at `peak`.
+  const v = u < RUN.peak ? u / RUN.peak : (1 - u) / (1 - RUN.peak);
+  return v * v * (3 - 2 * v);
+}
+
 /**
  * Fish homes in the rivers near a point: [{ key, x, z, top (the river's surface there), yaw (the way it leaps, 0 = -z),
- * size, len (how far it leaps), height (how high), period, off, seed, name, body, accent, band, river }].
- * at(cell) -> { p: { x, z }, top, flow ({ x, z } downstream, or null for still water), river (its name) } or null:
- * only points well inside a river's water.
+ * size, len (how far it leaps), height (how high), period, off, seed, name, body, accent, band, river, run (a salmon of
+ * the run) }]. at(cell) -> { p: { x, z }, top, flow ({ x, z } downstream, or null for still water), river (its name) } or
+ * null: only points well inside a river's water. run: the run's strength there (runStrength), 0 out of season.
  */
-export function riverFishHomes(lat, lon, at) {
-  const out = [];
+export function riverFishHomes(lat, lon, at, run = 0) {
+  const out = [], chance = RIVER_FISH.chance + (RUN.chance - RIVER_FISH.chance) * run, max = run > 0 ? RUN.max : RIVER_FISH.max;
   for (const c of cellsAround(lat, lon, RIVER_FISH.radius, RIVER_FISH.cell, RIVER_FISH.salt)) {
-    if (unit(c.h) >= RIVER_FISH.chance) continue;
+    const k = unit(c.h);
+    if (k >= chance) continue;
     const s = at(c);
     if (!s) continue;
     const g = hash2(c.h, 5), band = seaBand(c.lat), set = RIVER_LOOKS[band];
-    const [name, body, accent] = set[Math.floor(unit(g, 3) * set.length)];
-    const size = RIVER_FISH.size[0] + (RIVER_FISH.size[1] - RIVER_FISH.size[0]) * unit(g, 17);
-    // Upstream, into the current, give or take a little; in still water, any way at all.
+    // A salmon of the run: every extra fish the run brings, and most of the river's own at its height; never in still water.
+    const salmon = run > 0 && !!s.flow && (k >= RIVER_FISH.chance || unit(c.h, 47) < RUN.share * run);
+    const [name, body, accent] = salmon ? RUN_LOOK : set[Math.floor(unit(g, 3) * set.length)];
+    const size = (RIVER_FISH.size[0] + (RIVER_FISH.size[1] - RIVER_FISH.size[0]) * unit(g, 17)) * (salmon ? RUN.big : 1);
+    // Upstream, into the current, give or take a little (a salmon hardly at all); in still water, any way at all.
     const up = s.flow ? Math.atan2(s.flow.x, s.flow.z) : unit(g, 23) * Math.PI * 2; // yaw 0 faces -z, so facing -flow
-    const yaw = up + (unit(g, 29) - 0.5) * 0.9;
-    const period = RIVER_FISH.period[0] + (RIVER_FISH.period[1] - RIVER_FISH.period[0]) * unit(c.h, 31);
-    out.push({ key: `rfish${c.h}`, x: s.p.x, z: s.p.z, top: s.top, yaw, size, len: size * (1.4 + unit(g, 37)), height: size * (0.9 + 0.5 * unit(g, 41)), period, off: unit(c.h, 43) * period, air: RIVER_FISH.air, seed: unit(c.h, 12), name, body, accent, band, river: s.river ?? null });
-    if (out.length >= RIVER_FISH.max) break;
+    const yaw = up + (unit(g, 29) - 0.5) * (salmon ? RUN.spread * 2 : 0.9);
+    const [p0, p1] = salmon ? RUN.period : RIVER_FISH.period, period = p0 + (p1 - p0) * unit(c.h, 31);
+    const len = size * (1.4 + unit(g, 37)), height = size * (0.9 + 0.5 * unit(g, 41)); // a bigger fish leaps further and higher
+    out.push({ key: `rfish${c.h}`, x: s.p.x, z: s.p.z, top: s.top, yaw, size, len, height, period, off: unit(c.h, 43) * period, air: RIVER_FISH.air * (salmon ? 1.15 : 1), seed: unit(c.h, 12), name, body, accent, band, river: s.river ?? null, run: salmon });
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -541,9 +569,17 @@ export function leapHere(h, x, z, top, t0) {
   return { ...h, key: `${h.key}:here`, x, z, top, period: 1e9, off: -t0, here: true };
 }
 
-/** What the log says when a river fish leaps where you can see it (n: how many you've seen; i: a seed). */
-export function leapLine(name, river, i = 0, here = false, me = "you") {
+/** What the log says the first time you see the salmon running in a river. */
+export function runLine(river, i = 0) {
+  const where = river ? `the ${river}` : "this river";
+  return [`The salmon are running in ${where}: home from the sea, red now, every one of them leaping upstream.`, `It's the salmon run. ${where[0].toUpperCase() + where.slice(1)} is full of them, red with it, all heading upstream to where they were born.`][i % 2];
+}
+
+/** What the log says when a river fish leaps where you can see it (n: how many you've seen; i: a seed; run: a salmon of the run). */
+export function leapLine(name, river, i = 0, here = false, me = "you", run = false) {
   const where = river ? `the ${river}` : "the river";
+  if (run && here) return [`You keep still by ${where}. A ${name} leaps right past ${me}, red and silver, on its way upstream.`, `A ${name} clears the water beside ${me}, red with the run, and pushes on upstream.`][i % 2];
+  if (run) return [`A ${name} leaps in ${where}, red with the run.`, `Another ${name} throws itself upstream in ${where}.`, `A ${name} leaps clear of ${where}, heading for where it was born.`][i % 3];
   if (here) return [`You keep still by ${where}. A ${name} leaps, close enough to splash ${me}, and is gone.`, `A ${name} leaps right beside ${me}, silver for a moment, and is gone back into ${where}.`][i % 2];
   return [`A ${name} leaps in ${where}.`, `Something flashes in ${where}: a ${name}, leaping upstream.`, `A ${name} jumps clear of ${where} and falls back with a splash.`][i % 3];
 }

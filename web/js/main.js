@@ -78,7 +78,7 @@ import { buildPlants } from "./plants.js";
 import { buildInsects } from "./insects.js";
 import { buildCritters } from "./critters.js";
 import { buildFish } from "./fish.js";
-import { shoalLine, SCATTER_LINE, coralLine, anemoneLine, HIDE_LINE, shoalFollowLine, cleanerLine, leapLine } from "./fishlife.js";
+import { shoalLine, SCATTER_LINE, coralLine, anemoneLine, HIDE_LINE, shoalFollowLine, cleanerLine, leapLine, runLine } from "./fishlife.js";
 import { riverAt, nearestOnStem, advance as alongRiver, pointAt, rideLine } from "./riverride.js";
 import { LANDMARKS, landmarkQuery } from "./landmarks.js";
 import { governDetail, median, DETAIL_MIN, DETAIL_MAX } from "./detail.js";
@@ -2100,7 +2100,7 @@ const NUMBER = ["no", "one", "two", "three"];
 // Your body's radius, for the cleaners to pick at your skin, cached per creature.
 let reachFor = null, reachM = 1.4;
 const myReach = () => { if (reachFor !== graph) { reachFor = graph; const b = graph.parts.find((p) => p.kind === "body") ?? graph.parts[0]; reachM = sizeOf(graph) * Math.max(b.size[0], b.size[2]) * (b.prim === "box" ? 0.8 : 0.95); } return reachM; }; // primitives have radius 1 (a box, 0.8)
-let leapSeenAt = -60, leapsSeen = 0;
+let leapSeenAt = -60, leapsSeen = 0; const runsSeen = new Set(); // runsSeen: rivers whose salmon run you've been told of
 function fishNews(events, t) {
   for (const ev of events) {
     if (ev.what === "leap" || ev.what === "splash" || ev.what === "called") { riverFishNews(ev, t); continue; }
@@ -2137,8 +2137,11 @@ function riverFishNews(ev, t) {
   bursts.emit({ at: new THREE.Vector3(ev.x, ev.y + 0.2, ev.z), colors: [new THREE.Color(0xcff3ff), new THREE.Color(0xffffff)], n: big ? 14 : 8, spread: 0.9 * ev.s.size, up: big ? 3.2 : 2, fall: 1.4, life: 1.1 });
   if (big && d < 50) sound.splash();
   if (ev.what !== "leap") return;
-  if (ev.here) { logLine(leapLine(ev.s.name, ev.s.river, leapsSeen++, true, myName), "creature"); leapSeenAt = t; return; }
-  if (d < 90 && t - leapSeenAt > 40) { logLine(leapLine(ev.s.name, ev.s.river, leapsSeen++), "creature"); leapSeenAt = t; }
+  if (ev.here) { logLine(leapLine(ev.s.name, ev.s.river, leapsSeen++, true, myName, ev.s.run), "creature"); leapSeenAt = t; return; }
+  // The salmon run (12-08): said once a river, the first time you see one of its salmon leap.
+  const runKey = ev.s.river || "";
+  if (ev.s.run && d < 140 && !runsSeen.has(runKey)) { runsSeen.add(runKey); logLine(runLine(ev.s.river, runsSeen.size), "creature"); leapSeenAt = t; return; }
+  if (d < 90 && t - leapSeenAt > 40) { logLine(leapLine(ev.s.name, ev.s.river, leapsSeen++, false, "you", ev.s.run), "creature"); leapSeenAt = t; }
 }
 let coralTouches = 0;
 function touchCoral(key) {

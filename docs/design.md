@@ -766,8 +766,31 @@ nothing under the surface but the seabed. (`fishlife.js`, pure and tested; `fish
   down, the rings and their fading, the leap just for you happens once). Headless (desktop and Pixel 7) on the Rhine at
   Cologne (50.94, 6.97, moved onto the river): leaps, splashes and the beside-you line, no page errors.
   `__dream.riverFish()` gives the fish near you, with their next leap and place on screen, for checks.
-- **Next, maybe:** reef fish that follow you a few metres off their coral and dart back; a salmon run in autumn (more
-  leaps, all upstream) on the bigger cold rivers.
+- **The salmon run (built 12-08, overnight; `runStrength`, `RUN`, `runLine` in `fishlife.js`).** This section's own "Next,
+  maybe": "a salmon run in autumn (more leaps, all upstream) on the bigger cold rivers". North of 45° N, in the northern
+  autumn, the rivers fill with salmon home from the sea. How strong the run is comes from the date alone: nothing from
+  18 August, rising smoothly to its height on about 1 October, gone by about 21 November, every year; so everyone by a
+  river sees the same run. At its height a river cell holds a fish nine times in ten instead of half the time (up to 40
+  near you, not 24), and about 85% of the river's own fish are salmon too; every extra fish is one. A salmon is a
+  **little salmon** in its spawning colours (red flanks, a dark green head and back), 1.4 times the size of the river's
+  own fish (its leap longer and higher with it), leaping every 3.5 to 8 s instead of 9 to 22, and straight upstream
+  (within 7°, not 26°). Never in still water. The first salmon you see leap in a river, the log says so, once a river:
+  "The salmon are running in the Rhine: home from the sea, red now, every one of them leaping upstream." The leap
+  lines and the leap beside you when you keep still become the run's ("A little salmon leaps right past Nyo, red and
+  silver, on its way upstream."). As the days pass the river's fish are chosen again whenever the run's strength has
+  moved by 0.08, so the run comes and goes on a long session too. Nothing stored or sent; no new data, records,
+  lexicons or scopes. **Simplified, from memory (unverified):** real runs differ by species and river (Pacific salmon
+  from midsummer, Atlantic salmon spawning into winter); every river north of 45° gets one, which overstates it (a river
+  that drains to an inland sea, like the Volga, or one that's dammed, has no run of sea-going salmon); the south has
+  none (its salmon runs, in Patagonia and New Zealand, are introduced fish, so it was left out). Tests: 1 (the season and
+  its smoothness, north only, more fish and most of them salmon, the same for everyone, the river's own fish keep their
+  places, straight upstream and often, bigger, never in still water, the lines). Headless (desktop and Pixel 7) on the
+  Rhine at Cologne (50.9393, 6.9643) with the page's clock set to 1 October 2026 (the game runs on the real clock, so a
+  check has to move the page's `Date`): 35 river fish, all of them salmon there (85% of 640 over 30 places in Node), up to
+  19 in the air at once, the run line; with the real date (8 December) 20 fish and no salmon, as before; no page errors. `__dream.fish` gains `salmon` and `run`, and
+  `__dream.riverFish()` a `run` flag, for checks. Shots in `docs/shots/2026-12-08-salmon-run/`.
+- **Next, maybe:** reef fish that follow you a few metres off their coral and dart back; the run only in rivers that reach
+  the open sea (the basins already know their mouths); bears and eagles at the run.
 
 ## Avatars (completely unhinged, 256 triangles)
 - **An avatar is a body graph:** a tree of low-poly primitives (icosphere, cone, box, prism) joined at sockets,

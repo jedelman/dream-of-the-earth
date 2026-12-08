@@ -362,3 +362,44 @@ test("river fish leap upstream on the shared clock, out of the water and back in
   assert.match(leapLine("little trout", "Rhine"), /little trout.*Rhine/);
   assert.match(leapLine("little trout", null, 0, true, "Nyo"), /keep still by the river.*splash Nyo/);
 });
+
+test("the salmon run: in the northern autumn the cold rivers fill with salmon, all leaping upstream", async () => {
+  const { riverFishHomes, runStrength, runLine, leapLine, RIVER_FISH, RUN } = await import("../web/js/fishlife.js");
+  const day = (s) => Date.parse(s) / 1000;
+  // The season: none in summer or winter, strongest in early October, none south of minLat or in the south.
+  assert.equal(runStrength(55, day("2026-07-15")), 0);
+  assert.equal(runStrength(55, day("2026-12-08")), 0);
+  assert.ok(runStrength(55, day("2026-10-01")) > 0.95);
+  assert.ok(runStrength(55, day("2026-09-10")) > 0.3 && runStrength(55, day("2026-09-10")) < runStrength(55, day("2026-09-25")), "it builds");
+  assert.ok(runStrength(55, day("2026-11-05")) < runStrength(55, day("2026-10-20")), "and wanes");
+  assert.equal(runStrength(40, day("2026-10-01")), 0, "not in warm rivers");
+  assert.equal(runStrength(-50, day("2026-10-01")), 0);
+  assert.equal(runStrength(-50, day("2027-04-01")), 0, "northern only");
+  assert.ok(Math.abs(runStrength(55, day("2027-09-15")) - runStrength(55, day("2026-09-15"))) < 0.03, "every year");
+  // Smooth from day to day: no jumps.
+  for (let t = day("2026-08-01"); t < day("2026-12-01"); t += 86400) assert.ok(Math.abs(runStrength(55, t + 86400) - runStrength(55, t)) < 0.06);
+  // A river running east (downstream +x) round (57.5, -4.4).
+  const lat = 57.5, lon = -4.4;
+  const at = (c) => ({ p: { x: (c.lon - lon) * 111320 * Math.cos((lat * Math.PI) / 180), z: -(c.lat - lat) * 111320 }, top: 5, flow: { x: 1, z: 0 }, river: "Ness" });
+  const before = riverFishHomes(lat, lon, at), run = runStrength(lat, day("2026-10-01")), during = riverFishHomes(lat, lon, at, run);
+  assert.ok(before.every((h) => !h.run), "out of season, no salmon of the run");
+  assert.ok(during.length > before.length && during.length <= RUN.max, `${before.length} -> ${during.length}`);
+  const salmon = during.filter((h) => h.run);
+  assert.ok(salmon.length >= during.length * 0.7, `${salmon.length} of ${during.length}`);
+  assert.deepEqual(riverFishHomes(lat, lon, at, run).map((h) => [h.key, h.run]), during.map((h) => [h.key, h.run]), "the same run for everyone");
+  // The river's own fish keep their places; the run only adds to them.
+  const keys = new Set(during.map((h) => h.key));
+  assert.ok(before.every((h) => keys.has(h.key)) || during.length === RUN.max, "the river's own fish keep their places");
+  for (const h of salmon) {
+    assert.equal(h.name, "little salmon");
+    assert.ok(-Math.sin(h.yaw) < -Math.cos(RUN.spread) + 1e-9, `straight upstream: ${h.yaw}`);
+    assert.ok(h.period >= RUN.period[0] && h.period <= RUN.period[1], "leaps often");
+    assert.ok(h.size > RIVER_FISH.size[0] * RUN.big - 1e-9);
+  }
+  // Never in still water.
+  assert.ok(riverFishHomes(lat, lon, (c) => ({ ...at(c), flow: null }), run).every((h) => !h.run));
+  assert.match(runLine("Ness"), /salmon are running in the Ness/);
+  assert.match(runLine(null, 1), /This river is full of them/);
+  assert.match(leapLine("little salmon", "Ness", 0, false, "you", true), /little salmon.*Ness.*run/);
+  assert.match(leapLine("little salmon", "Ness", 0, true, "Nyo", true), /keep still by the Ness.*past Nyo/);
+});
