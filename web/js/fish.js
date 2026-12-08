@@ -2,7 +2,7 @@
 // mesh, swaying in the shader and leaning out of your way). Where they are comes from fishlife.js; what they do about
 // you is decided here, on this phone only: rush through a shoal and it scatters, touch it gently and it swirls round you.
 import * as THREE from "three";
-import { SHOAL, KELP, REEF, CORAL_FORMS, shoalHomes, kelpHomes, coralHomes, fishAt, shoalAt, burstAt, swirlAt, BURST_S, REEF_FISH, ANEMONE, reefFishOf, reefFishAt, hideStep, anemoneHomes, anemoneFishAt, visitAt, ANEMONEFISH, shoalFollowStart, shoalFollowStep, shoalHomeS, shoalHomeAt, CLEANER, cleanerOf, cleanerAt, cleanStep, RIVER_FISH, riverFishHomes, leapAt, ringsAt, leapTimes, leapHere } from "./fishlife.js";
+import { SHOAL, KELP, REEF, CORAL_FORMS, shoalHomes, kelpHomes, coralHomes, fishAt, shoalAt, burstAt, swirlAt, BURST_S, REEF_FISH, ANEMONE, reefFishOf, reefFishAt, hideStep, anemoneHomes, anemoneFishAt, visitAt, ANEMONEFISH, shoalFollowStart, shoalFollowStep, shoalHomeS, shoalHomeAt, CLEANER, cleanerOf, cleanerAt, cleanStep, RIVER_FISH, riverFishHomes, leapAt, ringsAt, leapTimes, leapHere, RUN, runStrength } from "./fishlife.js";
 import { curved } from "./curvature.js";
 
 const REGROW_M = 100;
@@ -258,7 +258,8 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
   const group = new THREE.Group();
   const F = fishMesh(), K = kelpMesh(), C = Object.fromEntries(CORAL_FORMS.map((f) => [f, coralMesh(f)]));
   const R = fishMesh(MAX_REEF_FISH, "-reeffish"), A = anemoneMesh();
-  const W = fishMesh(RIVER_FISH.max + 1, "-riverfish"), Q = ringMesh((RIVER_FISH.max + 1) * 2);
+  const RIVER_MAX = Math.max(RIVER_FISH.max, RUN.max); // the salmon run (12-08) brings more
+  const W = fishMesh(RIVER_MAX + 1, "-riverfish"), Q = ringMesh((RIVER_MAX + 1) * 2);
   group.add(F.m, K.m, R.m, A.m, W.m, Q, ...Object.values(C).map((c) => c.m));
   let leapers = [], here = null, stillBy = 0, restUntil = -1; const airborne = new Set(); // here: a leap just for you, once you've kept still by a river
   let corals = [], homes = [], anemones = [], stations = []; // homes: coral heads with fish of their own; stations: cleaning stations
@@ -282,7 +283,7 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
     const floor = terrain.heightAt(p.x, p.z);
     return floor < 0 ? { p: { x: p.x, z: p.z }, floor } : null;
   };
-  function settle(x, z) {
+  function settle(x, z, clock = 0) {
     const ll = frame.toLatLon(x, z);
     shoals = shoalHomes(ll.lat, ll.lon, at, warmth);
     let i = 0;
@@ -350,15 +351,22 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
     A.m.instanceMatrix.needsUpdate = A.colA.needsUpdate = A.close.needsUpdate = A.ph.needsUpdate = true;
     R.m.count = r;
     R.colA.needsUpdate = R.colB.needsUpdate = true;
-    // River fish: homes well inside a river's water (not a lake's, not where it meets the sea), clear of its banks.
+    settleRiver(ll, clock);
+    centre = { x, z };
+  }
+  // River fish: homes well inside a river's water (not a lake's, not where it meets the sea), clear of its banks; in the
+  // salmon run's season (12-08), more of them, and most of them salmon.
+  let riverAt = null, runNow = 0;
+  function settleRiver(ll, clock) {
+    riverAt = ll;
+    runNow = runStrength(ll.lat, clock);
     leapers = riverFishHomes(ll.lat, ll.lon, (c) => {
       const p = frame.toLocal(c.lat, c.lon);
       if (lake(p.x, p.z) || terrain.heightAt(p.x, p.z) <= 1) return null;
       const r = river(p.x, p.z, 0);
       if (!r || Math.abs(r.across) > r.width / 2 - RIVER_FISH.edge - RIVER_FISH.size[1] * 1.5) return null;
       return { p: { x: p.x, z: p.z }, top: r.top, flow: r.flow, river: r.name };
-    });
-    centre = { x, z };
+    }, runNow);
   }
   // Where a shoal can swim: the bed's height, or null where there's no water for it (ashore, or out of its own lake).
   const floorOf = (s) => (x, z) => {
@@ -388,7 +396,8 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
      * kept still by a river long enough: one is about to leap beside you).
      */
     update(t, clock, me) {
-      if (!centre || Math.hypot(me.x - centre.x, me.z - centre.z) > REGROW_M) settle(me.x, me.z);
+      if (!centre || Math.hypot(me.x - centre.x, me.z - centre.z) > REGROW_M) settle(me.x, me.z, clock);
+      else if (riverAt && Math.abs(runStrength(riverAt.lat, clock) - runNow) > 0.08) settleRiver(riverAt, clock); // the run comes and goes with the days
       kelpUniforms.uKelpT.value = clock % 10000;
       kelpUniforms.uKelpMe.value.set(me.x, me.y, me.z);
       coralUniforms.uCoralT.value = clock % 10000;
@@ -616,12 +625,12 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
       const out = [];
       for (const h of here ? [...leapers, here] : leapers) {
         const d = Math.hypot(h.x - x, h.z - z);
-        if (d < r) out.push({ key: h.key, name: h.name, river: h.river, x: h.x, z: h.z, top: h.top, d: Math.round(d), next: Math.round((leapTimes(h, clock).next - clock) * 10) / 10, up: !!leapAt(h, clock), here: !!h.here });
+        if (d < r) out.push({ key: h.key, name: h.name, river: h.river, x: h.x, z: h.z, top: h.top, d: Math.round(d), next: Math.round((leapTimes(h, clock).next - clock) * 10) / 10, up: !!leapAt(h, clock), here: !!h.here, run: !!h.run });
       }
       return out.sort((a, b) => a.d - b.d);
     },
     /** How hidden a coral head's fish are (0..1), for checks. */
     hiddenAt(key) { return hidden.get(key) ?? 0; },
-    get counts() { return { shoals: shoals.length, lakeShoals: shoals.filter((s) => s.lake).length, fish: F.m.count, kelp: kelp.length, coral: corals.length, reefFish: R.m.count - anemones.length * ANEMONE.fish - stations.reduce((n, h) => n + h.cl.n, 0), anemones: anemones.length, stations: stations.length, cleaning: [...cleaning.values()].filter((s) => s.come > 0).length, hiding: hidden.size, following: followKey, riverFish: leapers.length, leaping: W.m.count }; },
+    get counts() { return { shoals: shoals.length, lakeShoals: shoals.filter((s) => s.lake).length, fish: F.m.count, kelp: kelp.length, coral: corals.length, reefFish: R.m.count - anemones.length * ANEMONE.fish - stations.reduce((n, h) => n + h.cl.n, 0), anemones: anemones.length, stations: stations.length, cleaning: [...cleaning.values()].filter((s) => s.come > 0).length, hiding: hidden.size, following: followKey, riverFish: leapers.length, salmon: leapers.filter((h) => h.run).length, run: Math.round(runNow * 100) / 100, leaping: W.m.count }; },
   };
 }

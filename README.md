@@ -54,7 +54,9 @@ beside one and they come and pick you over, nose to tail.
 Lakes have fish too: dive into one to meet perch, roach and minnows, cichlids and tilapia in warm lakes, char and
 grayling in cold ones. In the rivers, now and then a fish leaps clear of the water, upstream, and falls back with a
 splash and a ring (trout, chub and barbel; salmon, grayling and char in the north; tigerfish and arowana in the
-tropics). Keep still by a river a while and one leaps right beside you.
+tropics). Keep still by a river a while and one leaps right beside you. In the northern autumn (mid-August to
+mid-November, at its height in early October), the rivers north of 45° fill with salmon home from the sea: more fish,
+bigger, red with the run, leaping often and all of them upstream.
 
 **Tides and currents:** the sea rises and falls with the real Moon and Sun, and so do the great lakes. Stand still in a
 river and its current carries you downstream. Face downstream in a river and it will carry you, as fast as it is deep, all the way to the sea. Walk into a lake and you swim. Ducks paddle on rivers and lakes, and
