@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { critterHomes, idleAt, startledAt, KINDS, CHANCE, STARTLE_S, FOLLOW, followStart, followStep, HOP_ALONG, hopAlongStart, hopAlongStep, LEAP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, PADDLE_ALONG, paddleAlongStart, paddleAlongStep, BROOD, broodSeason, broodOf, lineBehind, ducklingsAt } from "../web/js/critterlife.js";
-import { broodLine, promptFor } from "../web/js/interactions.js";
+import { critterHomes, idleAt, startledAt, KINDS, CHANCE, STARTLE_S, FOLLOW, followStart, followStep, HOP_ALONG, hopAlongStart, hopAlongStep, LEAP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, PADDLE_ALONG, paddleAlongStart, paddleAlongStep, BROOD, broodSeason, broodOf, lineBehind, ducklingsAt, LEAD_AWAY, leadAwayWanted, leadAwayStart, leadAwayStep } from "../web/js/critterlife.js";
+import { broodLine, leadLine, promptFor } from "../web/js/interactions.js";
 
 // A flat world of one biome around (lat, lon), 1 m per metre east/north.
 const flat = (biomeId, h = 50, wet = false) => (c) => ({ p: { x: (c.lon - 10) * 111320 * Math.cos((45 * Math.PI) / 180), z: -(c.lat - 45) * 111320 }, h, biomeId, wet, byWater: false, waterY: wet ? h + 1.2 : null });
@@ -411,4 +411,65 @@ test("a mother duck with her brood has her own words and prompt", () => {
   assert.match(line, /duckling/);
   assert.equal(promptFor({ kind: "critter", species: "duck", name: "mallard", brood: 5 }), "Quack at the mallard and her ducklings");
   assert.equal(promptFor({ kind: "critter", species: "duck", name: "mallard", brood: 0 }), "Quack at the mallard");
+});
+
+test("a mother leads her brood away across the water when you come near, keeps to it, and brings them home once you stay off", () => {
+  const c = { kind: "duck", name: "mallard", seed: 0.37, x: 0, z: 0, size: 2 };
+  // Near, or rushing; not from high up, and not a slow walk at a distance.
+  assert.ok(leadAwayWanted(8, 0, 0));
+  assert.ok(leadAwayWanted(15, 9, 0));
+  assert.ok(!leadAwayWanted(15, 3, 0));
+  assert.ok(!leadAwayWanted(8, 0, 80));
+  // A lake: everything with x > -60 and |z| < 40 (a shore to the west, and north and south).
+  const wet = (x, z) => x > -60 && x < 200 && Math.abs(z) < 40;
+  const idle = { x: 0, z: 0 };
+  const dt = 1 / 30;
+  // You come at her from the east, slowly, and stop 6 m off: she paddles west, away from you.
+  let L = leadAwayStart(c, { x: 0, z: 0, yaw: 0 }, 0), me = { x: 6, z: 0, speed: 1, air: 0 };
+  let t = 0, prev = { x: L.x, z: L.z }, maxStep = 0, s;
+  const run = (secs, f) => { for (let k = 0; k < secs / dt; k++) { t += dt; f?.(); s = leadAwayStep(c, L, me, wet, idle, dt, t); maxStep = Math.max(maxStep, Math.hypot(s.pose.x - prev.x, s.pose.z - prev.z)); prev = { x: s.pose.x, z: s.pose.z }; assert.ok(wet(s.pose.x, s.pose.z), "always on the water"); if (s.done) return; } };
+  run(3);
+  assert.equal(L.phase, "lead");
+  assert.ok(s.pose.x < -5 && s.pose.moving, "off to the west, away from you");
+  assert.ok(Math.abs(s.pose.yaw - Math.atan2(1, 0)) < 0.2, "facing where she goes (west: yaw pi/2)");
+  // The shore ahead turns her along it, never onto land; she keeps on while you follow close behind.
+  run(20, () => { me = { x: L.x + 7, z: L.z, speed: 3, air: 0 }; });
+  assert.equal(L.phase, "lead");
+  assert.ok(s.pose.x > -60 && Math.abs(s.pose.z) > 10, "turned along the shore");
+  assert.ok(maxStep < LEAD_AWAY.top / 30 + 0.01, "no jumps");
+  // You leave and stay off: she waits a moment, watching you, then brings them home the way she came.
+  me = { x: 150, z: 0, speed: 0, air: 0 };
+  run(1);
+  assert.equal(L.phase, "wait");
+  assert.ok(!s.pose.moving);
+  run(LEAD_AWAY.settle + 0.2);
+  assert.equal(L.phase, "back");
+  run(200);
+  assert.equal(s.done, "home");
+  assert.ok(Math.hypot(s.pose.x - idle.x, s.pose.z - idle.z) < 0.5, "home, back in her day");
+  assert.ok(maxStep < LEAD_AWAY.top / 30 + 0.01, "no jumps on the way home");
+  // Come near again on the way home and she leads them off again; unless she trusts you (you quacked at her).
+  L = leadAwayStart(c, { x: 0, z: 0, yaw: 0 }, 0); L.phase = "back"; L.path = [{ x: 0, z: 0 }]; L.x = -20;
+  me = { x: -12, z: 0, speed: 1, air: 0 };
+  leadAwayStep(c, L, me, wet, idle, dt, 1);
+  assert.equal(L.phase, "lead");
+  L.phase = "back";
+  leadAwayStep(c, L, { ...me, calm: true }, wet, idle, dt, 1);
+  assert.equal(L.phase, "back");
+  // Cornered (nothing but land round her): she stays put, facing you, and gives up the lead once you're off.
+  L = leadAwayStart(c, { x: 0, z: 0, yaw: 0 }, 0);
+  const puddle = (x, z) => Math.hypot(x, z) < 1;
+  s = leadAwayStep(c, L, { x: 5, z: 0, speed: 1, air: 0 }, puddle, idle, dt, 0.1);
+  assert.ok(L.stuck && !s.pose.moving);
+  leadAwayStep(c, L, { x: 50, z: 0, speed: 0, air: 0 }, puddle, idle, dt, 0.2);
+  assert.equal(L.phase, "wait");
+  // Never further than her leash from home.
+  L = leadAwayStart(c, { x: 0, z: 0, yaw: 0 }, 0);
+  const sea = () => true;
+  for (let k = 0; k < 2000; k++) { const st = leadAwayStep(c, L, { x: L.x + 5, z: L.z, speed: 2, air: 0 }, sea, idle, dt, k * dt); assert.ok(Math.hypot(st.pose.x, st.pose.z) < LEAD_AWAY.leash + 1); }
+  // Words.
+  const line = leadLine("mallard", 5, 7, 0);
+  assert.match(line, /mallard/);
+  assert.match(line, /five/);
+  assert.match(line, /duckling/);
 });

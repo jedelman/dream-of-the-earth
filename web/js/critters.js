@@ -2,7 +2,7 @@
 // kind. Where they are comes from critterlife.js (homes by biome, a day on the shared clock); what they do about you
 // is decided here, on this phone only: rush at one and it runs, touch one gently and it answers.
 import * as THREE from "three";
-import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt } from "./critterlife.js";
+import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, leadAwayWanted, leadAwayStart, leadAwayStep, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
@@ -270,7 +270,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
     if (!now.flying && (!tr.length || Math.hypot(now.x - tr[0].x, now.z - tr[0].z) > 0.15)) tr.unshift({ x: now.x, z: now.z });
     const keep = c.size * (BROOD.lead + BROOD.gap * b.n) + 6;
     for (let i = 1, L = 0; i < tr.length; i++) { L += Math.hypot(tr[i].x - tr[i - 1].x, tr[i].z - tr[i - 1].z); if (L > keep) { tr.length = i + 1; break; } }
-    const scare = flat < 18 && me.speed > 6 && me.y - me.ground < 30 ? 1 : 0;
+    const scare = c.leadPose ? (c.leadPose.moving ? 0.6 : 1) : flat < 18 && me.speed > 6 && me.y - me.ground < 30 ? 1 : 0; // leading them off: a tight line
     b.huddle += (scare - b.huddle) * Math.min(1, dt * (scare ? 4 : 0.6));
     ducklingsAt({ x: now.x, z: now.z, yaw: now.yaw, size: c.size }, tr, b, t, b.huddle).forEach((d, i) => {
       const y = (waterAt(d.x, d.z) ?? ground) + d.lift;
@@ -408,8 +408,27 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
             if (step.dabble) events.push({ c, what: "dabble" });
           }
         }
+        // A mother with her brood (12-09): come near (or rush at them) and she leads them off across the water, then
+        // brings them back once you've stayed away; unless you're walking up to her, or she trusts you now.
+        if (c.brood && !followPose) {
+          const air = me.y - me.ground;
+          if (!(s && s.lead) && me.target !== c.key && !(s && s.calmUntil > t)) {
+            const p0 = placeOf(c, clock);
+            if (leadAwayWanted(Math.hypot(p0.x - me.x, p0.z - me.z), me.speed, air)) {
+              if (!s) { s = { startle: null, back: null, calmUntil: 0, touchAt: -10 }; local.set(c.key, s); }
+              s.lead = leadAwayStart(c, p0, t);
+              s.back = null;
+              events.push({ c, what: "lead" });
+            }
+          }
+          if (s && s.lead) {
+            const step = leadAwayStep(c, s.lead, { x: me.x, z: me.z, speed: me.speed, air, calm: s.calmUntil > t }, (x, z) => !!terrain.wet?.(x, z), idleAt(c, clock), dt, t);
+            if (step.done) s.lead = null;
+            c.leadPose = step.pose;
+          } else c.leadPose = null;
+        }
         // Rushed at, it runs (unless it's what you're walking up to, or it trusts you now, or it's following you).
-        const now = followPose ?? placeOf(c, clock);
+        const now = followPose ?? c.leadPose ?? placeOf(c, clock);
         let ground = c.kind === "duck" ? waterAt(now.x, now.z) ?? c.h : Math.max(0, terrain.heightAt(now.x, now.z));
         if (followPose && followPose.swim > 0) { // a frog in the water floats at its surface (the last surface it saw, while it leaps in or out)
           const w = waterAt(now.x, now.z);
@@ -503,6 +522,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
         following = true;
       }
       if (c.brood) c.brood.huddle = 1; // her ducklings paddle in close
+      if (c.brood && s.lead && s.lead.phase === "lead") { s.lead.phase = "wait"; s.lead.off = 0; } // quacked at, she stops and watches you
       return { key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, size: c.size, following, brood: c.brood ? c.brood.n : 0 };
     },
     /** The little bird, bunny, frog or duck following you now: { key, kind, name, x, y, z, flying, waiting, swimming } or null. */
@@ -522,7 +542,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
     /** The broods round you, for checks: [{ key, name, n, size, x, z, ducklings: [{ x, z }] }]. */
     broods() {
       const m = new THREE.Matrix4(), v = new THREE.Vector3();
-      return all.filter((c) => c.brood && c.now).map((c) => ({ key: c.key, name: c.name, n: c.brood.n, size: Math.round(c.brood.size * 100) / 100, x: c.now.x, y: c.now.y, z: c.now.z,
+      return all.filter((c) => c.brood && c.now).map((c) => ({ key: c.key, name: c.name, n: c.brood.n, lead: local.get(c.key)?.lead?.phase ?? null, size: Math.round(c.brood.size * 100) / 100, x: c.now.x, y: c.now.y, z: c.now.z,
         ducklings: Array.from({ length: c.brood.n }, (_, i) => { ducklings.m.getMatrixAt(c.brood.i0 + i, m); v.setFromMatrixPosition(m); return { x: v.x, y: v.y, z: v.z }; }) }));
     },
     get clock() { return frameT; },

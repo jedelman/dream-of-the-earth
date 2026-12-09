@@ -648,8 +648,28 @@ Jason: "Maybe we could add small creatures? Bunnies and frogs and little birds".
   moved. Headless (desktop and Pixel 7) on the Mekong at Vientiane (17.95905, 102.5985) on the real date (day 101 of one
   frog's tropical season): two froglets on the bank and nine tadpoles with legs behind them, the look, keeping still
   (they came to 2.8 m), a rush (both plopped in and hid, then climbed out); no page errors.
-- **Next, maybe:** a mother duck who leads her brood away from you across the water (now they only bunch up); a froglet
-  that hops along after you a little way, like its parents.
+- **A mother leads her brood away from you (built 12-09, overnight; `LEAD_AWAY`, `leadAwayWanted`, `leadAwayStart`,
+  `leadAwayStep` in `critterlife.js`; `leadLine` in `interactions.js`).** This section's own "Next, maybe": "a mother duck
+  who leads her brood away from you across the water (now they only bunch up)". **Come within 11 m of a mother with her
+  ducklings, or rush within 18 m faster than 6 m/s** (and not from 30 m up), and she doesn't fly: she paddles off away
+  from you (2.8 m/s, up to 4.5 when you rush), and her ducklings follow in a tight line along her wake, since the line is
+  drawn from her trail. She keeps to the water, looking 3 m ahead and turning the least she can, either way (the way she
+  turned last first), where the shore blocks her; never more than 70 m from home; cornered with nowhere to go, she
+  stops and faces you over them. She keeps going until you're 30 m off and she's gone at least 12 m. Then she waits,
+  watching you, and once you've stayed off 5 s she brings them home the way they came (along her own path, at 1.8 m/s)
+  and back into her day on the shared clock. Come near again and she leads them off again. **Quack at her first and she
+  trusts you** (20 s, as with every small creature): she only keeps between you and them, as before; quacked at mid-lead,
+  she stops and watches. Walking up to her by a tap doesn't send her off either. The log says so, at most every 30 s
+  ("The mandarin duck leads her five ducklings away from you across the water, quick and quiet, all in a line."), with a
+  quack and the ducklings' peeps. Like a startle, this phone's alone: nothing stored or sent; no new data, records,
+  lexicons or scopes. Tests: 1 (when she minds you; away from you, facing her way; turned along a shore and never onto
+  land, with you following close; no jumps; waits, then home along her path; leads off again unless she trusts you;
+  cornered; the leash; the words). Headless (desktop and Pixel 7) on Lake Taupo (-38.8, 175.9), with the page's clock at
+  NZ midday on 10 December: a mandarin duck with three ducklings, Nyo put 8 to 10 m off, and she led them 30 m west in a
+  line, waited, and brought them home within about 20 s of Nyo leaving; no page errors. `__dream.broods()` gains `lead`
+  (her phase). At the game's pixel scale a duck at 10 m is a few pixels, so the shots
+  (`docs/shots/2026-12-09-lead-away/`) are crops.
+- **Next, maybe:** a froglet that hops along after you a little way, like its parents.
 
 ### Under the sea: shoals and kelp (built 11-19, overnight)
 On the list since the first nights ("maybe kelp and fish underwater"): a sea-born creature dives into an empty sea, with
