@@ -59,6 +59,15 @@ export function broodLine(name, n, me, seed, k = 0) {
     `The ${name} turns her ${many} ducklings round in a little circle and quacks at you over their heads.`,
   ], hash2(seed, k, 53));
 }
+// A mother leading her brood away from you across the water (12-09).
+export function leadLine(name, n, seed, k = 0) {
+  const many = COUNT[n] ?? String(n);
+  return pickOf([
+    `The ${name} leads her ${many} ducklings away from you across the water, quick and quiet, all in a line.`,
+    `The ${name} paddles off with her ${many} ducklings strung out behind her. Hang back, and she'll bring them round again.`,
+    `Too close for the ${name}: she turns, and ${many} ducklings turn after her, peeping, away over the water.`,
+  ], hash2(seed, k, 89));
+}
 // Frog spawn and tadpoles in the shallows (12-02). what: "look" (you looked: they come to you), "still" (you kept still by
 // them and they came), "scatter" (a rush sent them darting).
 export function spawnLine(sp, me, seed, k = 0, what = "look") {

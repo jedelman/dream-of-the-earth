@@ -569,6 +569,110 @@ export function ducklingsAt(mother, trail, brood, t, huddle = 0) {
   });
 }
 
+// ---- A mother duck leads her brood away from you (12-09, overnight) ----
+// The ducklings' "Next, maybe": "a mother duck who leads her brood away from you across the water (now they only bunch
+// up)". Come near a mother with her ducklings (or rush at them) and she doesn't fly: she paddles off away from you, quick
+// and steady, keeping to the water and turning along the shore where it blocks her, and her ducklings follow in a tight
+// line along her wake (the line is drawn from her trail, so it goes wherever she goes). Once you're well off and have
+// stayed off a few seconds, she brings them back the way they came, to her day. Quack at her first and she trusts you
+// (she only keeps between you and them, as before). Like a startle, this phone's alone: nothing stored or sent.
+
+/** near: how close (m) you may come before she leads them off; rush, rushSpeed: or rush within this far, this fast;
+ * air: higher than this over the ground (m), you're not a worry; speed: how fast she paddles (m/s), up to top when
+ * you rush; far: she keeps going until you're this far off; go: and at least this far from where she began; leash: never
+ * further than this from home; settle: seconds you stay off before she brings them back; back: her speed home (m/s);
+ * ahead: how far ahead (m) she looks for water; turns: the turns (radians) she tries, either way, when it's blocked. */
+export const LEAD_AWAY = { near: 11, rush: 18, rushSpeed: 6, air: 30, speed: 2.8, top: 4.5, far: 30, go: 12, leash: 70, settle: 5, back: 1.8, ahead: 3, turns: [0, 0.35, 0.7, 1.05, 1.4, 1.75, 2.1, 2.5] };
+
+/** Whether you're near enough (or rushing at her) for a mother to lead her brood away: d (m, flat), speed (m/s), air
+ * (m over the ground). */
+export function leadAwayWanted(d, speed, air) {
+  const L = LEAD_AWAY;
+  return air < L.air && (d < L.near || (d < L.rush && speed > L.rushSpeed));
+}
+
+/** She sets off from where she is (from: { x, z, yaw }), t on this phone's clock. */
+export function leadAwayStart(c, from, t) {
+  return { t0: t, x: from.x, z: from.z, yaw: from.yaw ?? 0, heading: null, path: [{ x: from.x, z: from.z }], gone: 0, off: 0, phase: "lead", stuck: false, side: 0 };
+}
+
+/**
+ * One step of a mother leading her brood away. L: from leadAwayStart (changed in place); me: { x, z, speed, air, calm
+ * (she trusts you now: quacked at) };
+ * wet(x, z): water she may paddle on; idle: where her day has her now ({ x, z }, idleAt); dt, t: seconds. Returns
+ * { pose (idleAt's shape), done: null | "home" }. Phases: "lead" (paddling off), "wait" (floating, watching you),
+ * "back" (bringing them home along the way they came). Come near again and she leads them off again.
+ */
+export function leadAwayStep(c, L, me, wet, idle, dt, t) {
+  const P = LEAD_AWAY, ph = c.seed * 97;
+  const dx = L.x - me.x, dz = L.z - me.z, d = Math.hypot(dx, dz);
+  if (L.phase !== "lead" && !me.calm && leadAwayWanted(d, me.speed, me.air)) { L.phase = "lead"; L.off = 0; }
+  let moved = 0, yaw = L.yaw;
+  const toward = (gx, gz, sp) => { // paddle toward a point, at most sp m/s; returns metres moved
+    const D = Math.hypot(gx - L.x, gz - L.z);
+    if (D < 1e-6) return 0;
+    const step = Math.min(D, sp * dt);
+    yaw = Math.atan2(-(gx - L.x), -(gz - L.z));
+    L.x += ((gx - L.x) / D) * step; L.z += ((gz - L.z) / D) * step;
+    return step;
+  };
+  if (L.phase === "lead") {
+    if (d > P.far && (L.gone > P.go || L.stuck)) L.phase = "wait";
+    else {
+      // Away from you, turning toward it smoothly; where the water ends ahead (or the leash would be passed), the
+      // smallest turn either way that stays on the water, the way she turned last first.
+      const want = d > 1e-3 ? Math.atan2(dx, dz) : Math.atan2(-Math.sin(L.yaw), -Math.cos(L.yaw));
+      const from = L.heading ?? want;
+      const diff = Math.atan2(Math.sin(want - from), Math.cos(want - from));
+      const aim = from + Math.max(-2.5 * dt, Math.min(2.5 * dt, diff));
+      const homeD = Math.hypot(L.x - c.x, L.z - c.z);
+      const ok = (a) => {
+        const ax = L.x + Math.sin(a) * P.ahead, az = L.z + Math.cos(a) * P.ahead;
+        return wet(ax, az) && (Math.hypot(ax - c.x, az - c.z) < P.leash || Math.hypot(ax - c.x, az - c.z) < homeD);
+      };
+      let go = null;
+      for (const turn of P.turns) {
+        for (const s of turn ? [L.side || 1, -(L.side || 1)] : [1]) {
+          const a = aim + s * turn;
+          if (ok(a)) { go = a; if (turn) L.side = s; break; }
+        }
+        if (go !== null) break;
+      }
+      L.stuck = go === null;
+      if (go !== null) {
+        L.heading = go;
+        const sp = Math.min(P.top, P.speed + 0.25 * me.speed);
+        const nx = L.x + Math.sin(go) * sp * dt, nz = L.z + Math.cos(go) * sp * dt;
+        if (wet(nx, nz)) { moved = Math.hypot(nx - L.x, nz - L.z); L.x = nx; L.z = nz; L.gone += moved; yaw = Math.atan2(-Math.sin(go), -Math.cos(go)); }
+      }
+      if (!moved) yaw = Math.atan2(dx, dz); // cornered: she faces you, over them
+    }
+  }
+  if (L.phase === "wait") {
+    yaw = Math.atan2(dx, dz); // watching you (0 = facing -z, so she faces along -(her place - you))
+    L.off += dt;
+    if (L.off > P.settle) L.phase = "back";
+  } else if (L.phase === "back") {
+    // Home the way she came: back along her path, then on to where her day has got to.
+    while (L.path.length && Math.hypot(L.path[L.path.length - 1].x - L.x, L.path[L.path.length - 1].z - L.z) < 0.3) L.path.pop();
+    const g = L.path.length ? L.path[L.path.length - 1] : idle;
+    moved = toward(g.x, g.z, P.back);
+    if (!L.path.length && Math.hypot(idle.x - L.x, idle.z - L.z) < 0.12) {
+      L.yaw = yaw;
+      return { pose: { ...idleAt(c, t), x: L.x, z: L.z }, done: "home" }; // within a hand of her day, which takes over
+    }
+  }
+  if (L.phase === "lead" && moved) { // keep the way back, a point a metre
+    const last = L.path[L.path.length - 1];
+    if (Math.hypot(L.x - last.x, L.z - last.z) > 1) L.path.push({ x: L.x, z: L.z });
+  }
+  L.yaw = yaw;
+  const pose = moved
+    ? { x: L.x, z: L.z, lift: 0.05 * (1 + Math.sin(t * 7 + ph)), yaw, squash: 1, flap: 0, pitch: 0.05 * Math.sin(t * 7 + ph), moving: true, flying: false }
+    : { x: L.x, z: L.z, lift: 0.05 * (1 + Math.sin(t * 1.5 + ph)), yaw, squash: 1, flap: 0, pitch: 0, moving: false, flying: false };
+  return { pose, done: null };
+}
+
 // ---- Frog spawn and tadpoles in the shallows (12-02, overnight) ----
 // The ducklings' "Next, maybe": "frog spawn and tadpoles in the shallows in spring". In the season, by about two in three
 // frogs that live by a river or a lake there's a clump or two of spawn floating in the shallows nearest their home: jelly

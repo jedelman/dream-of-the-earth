@@ -29,7 +29,7 @@ import { screenTilt, tiltSteer, shakeDetector } from "./tilt.js";
 import { buildSkyShader, skyColors, layerTransparent, TRANSPARENT_LAYER } from "./skyshader.js";
 import { curveUniform, curved, TWO_R } from "./curvature.js";
 import { planPath } from "./pathfind.js";
-import { RANGE, critterLine, broodLine, spawnLine, frogletLine, fledLine, followLine, treeLine, butterflyLine, fireflyLine, seaLine, drinkLine, waterAsks, beingLine, selfLine, highwayLine, creatureName, promptFor, chooseFocus, glinting, cairnLine, ago } from "./interactions.js";
+import { RANGE, critterLine, broodLine, leadLine, spawnLine, frogletLine, fledLine, followLine, treeLine, butterflyLine, fireflyLine, seaLine, drinkLine, waterAsks, beingLine, selfLine, highwayLine, creatureName, promptFor, chooseFocus, glinting, cairnLine, ago } from "./interactions.js";
 import { buildGlints } from "./glints.js";
 import { buildCairns } from "./cairns.js";
 import { discover, discoverWorld, didOf, handlesOf, getRecord, currentIntents, visibleAmong, setMuted, isBot, pigeonsFor } from "./atproto.js";
@@ -2028,7 +2028,7 @@ function touchWater(c) {
   });
 }
 /** What the small creatures did this frame (ran from you), and now and then a croak or a song from nearby. */
-let fledAt = -10, fledEver = false, chorusAt = 0, binkyAt = -30, plopAt = -60, dabbleAt = -60;
+let fledAt = -10, fledEver = false, chorusAt = 0, binkyAt = -30, plopAt = -60, dabbleAt = -60, leadAt = -60, leads = 0;
 let pondNewsAt = -60, pondNews = 0;
 function critterNews(events, t, sunAltitude) {
   for (const ev of events) {
@@ -2038,6 +2038,11 @@ function critterNews(events, t, sunAltitude) {
       if (ev.what === "plop") sound.bubble(5);
       const what = ev.what === "nibble" ? "still" : ev.what;
       if (t - pondNewsAt > (ev.what === "nibble" ? 30 : 60)) { logLine(fl ? frogletLine(ev.c, myName, hashString(ev.c.key), pondNews++, what) : spawnLine(ev.c, myName, hashString(ev.c.key), pondNews++, what), "creature"); pondNewsAt = t; }
+      continue;
+    }
+    if (ev.what === "lead") { // a mother leads her brood away from you across the water (12-09)
+      sound.quack(2 / ev.c.size, true); sound.peep(ev.c.brood.n);
+      if (t - leadAt > 30) { logLine(leadLine(ev.c.name, ev.c.brood.n, hashString(ev.c.key), leads++), "creature"); leadAt = t; }
       continue;
     }
     if (ev.what === "song") { // a little bird following you sings now and then; a bunny sniffs, and sometimes does a binky
