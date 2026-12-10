@@ -809,7 +809,30 @@ nothing under the surface but the seabed. (`fishlife.js`, pure and tested; `fish
   check has to move the page's `Date`): 35 river fish, all of them salmon there (85% of 640 over 30 places in Node), up to
   19 in the air at once, the run line; with the real date (8 December) 20 fish and no salmon, as before; no page errors. `__dream.fish` gains `salmon` and `run`, and
   `__dream.riverFish()` a `run` flag, for checks. Shots in `docs/shots/2026-12-08-salmon-run/`.
-- **Next, maybe:** reef fish that follow you a few metres off their coral and dart back; the run only in rivers that reach
+- **Reef fish that trail you a little way off their coral (built 12-10, overnight; `REEF_TRAIL`, `trailStep`,
+  `trailPoint`, `trailFishAt`, `trailLine` in `fishlife.js`).** This section's own "Next, maybe": "reef fish that follow
+  you a few metres off their coral and dart back". **Keep still by a coral head until its fish have come all the way out
+  to you** (within about 4 m plus the coral's size and yours, still for 3 s, as the hiding already asked), and they've got
+  used to you: they stop hiding from you, and when you drift off they come along in a loose knot between their coral and
+  you, 1.2 m off your skin, facing you and nosing toward you now and then, at your depth (never above you, never into the
+  seabed, at most 4 m over their coral's top). **They go only as far as they dare:** the knot never leaves its coral by
+  more than half the coral's size plus 6 m, so as you swim on they hang at that edge watching you, and once you're 2.5 m
+  past where they'll come they dart home (0.6 s) and won't come along again for 12 s. A rush (faster than 3.5 m/s) breaks
+  it too ("Too quick: the little blue damselfish dart back to their brain coral."), as does leaving the water. The log
+  says when they follow ("The little green chromis trail after Nyo, as far from their staghorn coral as they dare.") and
+  the dart home after it ("The little rainbow wrasse won't leave their sea fan any further. Back they dart."), with a
+  bubble. Real damselfish and their neighbours keep to a patch of reef this way. At home they're the shared fish on the
+  shared clock; the trailing, like the hiding, is this phone's alone: nothing stored or sent; no new data, records,
+  lexicons or scopes. Tests: 1 (when they take to you and when not; within the leash, off your skin, under you and over
+  the bed; no jumps; trailing then home, said once each; the dart home within a second, back to the shared fish; the
+  rest; a rush and leaving the water; facing you; the words). Headless (desktop and Pixel 7) on the reef off Sharm
+  el-Sheikh (27.9003, 34.3325, 22 m down by a staghorn coral with two little green chromis): hidden, out after 3 s still,
+  trailing at 4.5 to 5.6 m from the coral with Nyo 9 m off, home when Nyo was 18 m off; no page errors.
+  `__dream.reefHomes()` lists the coral heads near you with their fish, how hidden, whether they're trailing you and
+  where they are on screen. At the game's pixel scale a 0.5 m fish a few metres off is a few pixels, so the shots
+  (`docs/shots/2026-12-10-reef-trail/`) are crops.
+- **Next, maybe:** reef fish that nip at a creature that lingers over a damselfish's patch (real damselfish chase much bigger
+  fish off); the run only in rivers that reach
   the open sea (the basins already know their mouths); bears and eagles at the run.
 
 ## Avatars (completely unhinged, 256 triangles)

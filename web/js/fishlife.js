@@ -306,6 +306,81 @@ export const anemoneLine = (me, seed, n = 0) => pickOf(ANEMONE_LINES(me), hash2(
 /** Said when a coral's fish first hide from you. */
 export const HIDE_LINE = (name, coral, first) => `The ${name} duck into the ${coral}.` + (first ? " Keep still a while and they'll come out again." : "");
 
+// ---- Reef fish that trail you a little way off their coral (12-10, overnight) ----
+// The sea's "Next, maybe": "reef fish that follow you a few metres off their coral and dart back". Keep still by a coral
+// head until its fish come out to you, and they've got used to you: drift off slowly and they come along, keeping a little
+// way off you, but only as far as they dare from their coral (a few metres). Go further and they dart back home. Rush,
+// or leave the water, and the spell breaks. Real damselfish and their neighbours keep to a patch of reef like this. Where
+// they are at home is shared; the trailing is this phone's alone, like the hiding.
+
+/** leash: how far from their coral they'll come (m, plus the coral's size); gap: how far off your skin they keep (m);
+ * rush: a speed that breaks it (m/s); come: how long they take to come along (s); dart: how long the dart home takes
+ * (s); past: once you're this far beyond where they'll come (m), they go home; rest: after that, how long before they'll
+ * come along again (s); told: how far from their coral before the log says they're trailing you (m, plus its size). */
+export const REEF_TRAIL = { leash: 6, gap: 1.2, rush: 3.5, come: 1.4, dart: 0.6, past: 2.5, rest: 12, told: 3 };
+
+/**
+ * A coral head's fish and you, after dt more seconds. s: { on, k (0..1, how far they've come along), told, rest } or
+ * null; c: the coral; me: { x, y, z, r (your body's radius), swimming }; still: how long you've kept still (s); speed
+ * (m/s); hide: how hidden they are now (0..1); t: this phone's clock (s).
+ * Returns { on, k, told, rest, what: "trail" | "home" | "fled" | null }.
+ */
+export function trailStep(s, dt, c, me, still, speed, hide, t) {
+  let { on = false, k = 0, told = false, rest = -Infinity } = s ?? {};
+  const d = Math.hypot(c.x - me.x, c.z - me.z), r = me.r ?? 1.4;
+  let what = null;
+  if (!on) {
+    // They take to you once they've come all the way out with you close and still.
+    const near = Math.hypot(d, c.floor + c.size * 0.6 - me.y) < REEF_FISH.hideR + c.size + r;
+    if (me.swimming && near && hide === 0 && still >= REEF_FISH.settleS && t >= rest) { on = true; told = false; }
+  } else if (!me.swimming || speed > REEF_TRAIL.rush) {
+    on = false; what = speed > REEF_TRAIL.rush ? "fled" : "home";
+  } else if (d > c.size + REEF_TRAIL.leash + REEF_TRAIL.gap + r + REEF_TRAIL.past) {
+    on = false; rest = t + REEF_TRAIL.rest; what = "home";
+  } else if (!told && d > c.size + REEF_TRAIL.told + r) { told = true; what = "trail"; }
+  k = on ? Math.min(1, k + dt / REEF_TRAIL.come) : Math.max(0, k - dt / REEF_TRAIL.dart);
+  if (!on && k === 0) told = false;
+  return { on, k, told, rest, what };
+}
+
+/**
+ * Where a coral's fish gather when they trail you: { x, y, z }, between their coral and you, a little way off your skin,
+ * never further from the coral than the leash, never above you or into the seabed.
+ */
+export function trailPoint(c, me) {
+  const r = me.r ?? 1.4, dx = me.x - c.x, dz = me.z - c.z, d = Math.hypot(dx, dz) || 1e-6;
+  const top = c.floor + c.size * (c.form === "table" ? 0.55 : 0.75) + 0.6;
+  const along = Math.max(0, Math.min(d - r - REEF_TRAIL.gap, c.size * 0.5 + REEF_TRAIL.leash));
+  const y = Math.max(c.floor + 0.6, Math.min(me.y, top + 4));
+  return { x: c.x + (dx / d) * along, y, z: c.z + (dz / d) * along };
+}
+
+/**
+ * A reef fish trailing you: its place at home (from reefFishAt) drawn toward the trail point by k (0..1), loosely
+ * gathered there in a little knot of their own, facing you, now and then nosing toward you.
+ */
+export function trailFishAt(home, c, rf, i, t, k, me) {
+  if (!(k > 0)) return home;
+  const p = trailPoint(c, me), g = hash2(Math.floor(rf.seed * 1e6), i, 47), ph = unit(g) * Math.PI * 2;
+  const a = ph + (0.6 + 0.3 * unit(g, 2)) * t, rr = 0.5 + 0.6 * unit(g, 4);
+  const beat = 3 + 2 * unit(g, 6), u = ((t + unit(g, 8) * beat) % beat) / beat, nose = u < 0.2 ? Math.sin((Math.PI * u) / 0.2) : 0;
+  const tx = me.x - p.x, tz = me.z - p.z, td = Math.hypot(tx, tz) || 1e-6, push = 0.8 * nose * Math.min(1, td);
+  const sx = p.x + Math.cos(a) * rr + (tx / td) * push, sz = p.z + Math.sin(a) * rr + (tz / td) * push;
+  const sy = p.y + 0.35 * Math.sin(t * 1.1 + ph * 2) + 0.4 * (unit(g, 10) - 0.5);
+  const m = smooth(Math.max(0, Math.min(1, k)));
+  const x = home.x + (sx - home.x) * m, y = home.y + (sy - home.y) * m, z = home.z + (sz - home.z) * m;
+  const face = Math.atan2(-(me.x - x), -(me.z - z) + 1e-9);
+  return { x, y, z, yaw: home.yaw + wrapAngle(face - home.yaw) * m, wag: home.wag + t * 6 * m * (1 + nose), scale: home.scale + (1 - home.scale) * m };
+}
+
+const TRAIL_LINES = {
+  trail: (name, coral, me) => [`The ${name} come along with ${me}, a little way off their ${coral}, all eyes.`, `The ${name} trail after ${me}, as far from their ${coral} as they dare.`, `The ${name} follow ${me} off their ${coral}, nosing after it.`],
+  home: (name, coral) => [`That's as far as they go: the ${name} dart back to their ${coral}.`, `The ${name} turn at the edge of their patch and dart home to the ${coral}.`, `The ${name} won't leave their ${coral} any further. Back they dart.`],
+  fled: (name, coral) => [`Too quick: the ${name} dart back to their ${coral}.`],
+};
+/** A trailing coral's news: "trail", "home" or "fled". name: the fish (plural); me: your creature's name. */
+export const trailLine = (what, name, coral, me = "you", k = 0) => pickOf(TRAIL_LINES[what](name, coral, me), hash2(k | 0, 11, 113));
+
 // ---- A shoal that follows you a little way (11-24, overnight) ----
 // The sea's and reefs' "Next, maybe": "fish that follow a sea-born creature a little way". Greet a shoal while you're in
 // the water and, once it has swirled round you, it falls in behind you and comes along: it keeps a few metres off on its

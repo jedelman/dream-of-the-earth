@@ -403,3 +403,58 @@ test("the salmon run: in the northern autumn the cold rivers fill with salmon, a
   assert.match(leapLine("little salmon", "Ness", 0, false, "you", true), /little salmon.*Ness.*run/);
   assert.match(leapLine("little salmon", "Ness", 0, true, "Nyo", true), /keep still by the Ness.*past Nyo/);
 });
+
+test("reef fish that have come out to you trail you a little way off their coral, then dart back", async () => {
+  const { coralHomes, reefFishOf, reefFishAt, trailStep, trailPoint, trailFishAt, trailLine, REEF_FISH, REEF_TRAIL } = await import("../web/js/fishlife.js");
+  const reef = coralHomes(-16.5, 146, sea(-16.5, 146, -10));
+  const [c, rf] = reef.map((x) => [x, reefFishOf(x)]).find(([, f]) => f);
+  const r = 1.4, top = c.floor + c.size;
+  const me = (x, z, swimming = true) => ({ x: c.x + x, y: top + 1, z: c.z + z, r, swimming });
+  // Not yet used to you: hidden, too far, too soon after you arrived, or out of the water.
+  assert.equal(trailStep(null, 0.1, c, me(3, 0), 5, 0, 0.5, 0).on, false, "still hiding");
+  assert.equal(trailStep(null, 0.1, c, me(3, 0), 1, 0, 0, 0).on, false, "not still long enough");
+  assert.equal(trailStep(null, 0.1, c, me(40, 0), 5, 0, 0, 0).on, false, "too far");
+  assert.equal(trailStep(null, 0.1, c, me(3, 0, false), 5, 0, 0, 0).on, false, "not swimming");
+  let s = trailStep(null, 0.1, c, me(3, 0), REEF_FISH.settleS, 0, 0, 0);
+  assert.equal(s.on, true, "out, close and still: used to you");
+  // Drift off slowly east: they come along, say so once, and never go further from their coral than the leash.
+  const said = [];
+  let t = 0, prev = null;
+  const maxOff = c.size * 0.5 + REEF_TRAIL.leash;
+  for (let x = 3; x < 40 && s.on; x += 0.08, t += 0.1) {
+    s = trailStep(s, 0.1, c, me(x, 0), 0, 0.8, 0, t);
+    if (s.what) said.push(s.what);
+    const p = trailPoint(c, me(x, 0));
+    assert.ok(Math.hypot(p.x - c.x, p.z - c.z) <= maxOff + 1e-9, "within the leash");
+    assert.ok(p.x <= c.x + x - r - REEF_TRAIL.gap + 1e-9 || p.x === c.x, "off your skin, on the coral's side of you");
+    assert.ok(p.y >= c.floor + 0.6 && p.y <= top + 1 + 1e-9, "over the seabed, never above you");
+    for (let i = 0; i < rf.n; i++) {
+      const f = trailFishAt(reefFishAt(c, rf, i, t), c, rf, i, t, s.k, me(x, 0));
+      if (prev && prev[i]) assert.ok(Math.hypot(f.x - prev[i].x, f.y - prev[i].y, f.z - prev[i].z) < 1.2, `no jumps (${i})`);
+      assert.ok(Math.hypot(f.x - c.x, f.z - c.z) < maxOff + 2.5, "a knot round the trail point");
+      (prev ??= [])[i] = f;
+    }
+  }
+  assert.deepEqual(said, ["trail", "home"], "trailing, then home");
+  assert.equal(s.on, false);
+  assert.ok(s.rest > t - 1, "resting a while");
+  // The dart home: quick, and back to their loop.
+  for (let k = 0; k < 10; k++) s = trailStep(s, 0.1, c, me(40, 0), 0, 0.8, 0, t + k * 0.1);
+  assert.equal(s.k, 0, "home within a second");
+  const f0 = reefFishAt(c, rf, 0, t), f1 = trailFishAt(f0, c, rf, 0, t, 0, me(40, 0));
+  assert.deepEqual(f1, f0, "at home it's the shared fish");
+  // Back by them during the rest: no trailing; after it, yes.
+  assert.equal(trailStep(s, 0.1, c, me(3, 0), 5, 0, 0, t + 2).on, false, "resting");
+  assert.equal(trailStep(s, 0.1, c, me(3, 0), 5, 0, 0, t + REEF_TRAIL.rest + 1).on, true, "rested");
+  // A rush, or leaving the water, breaks it.
+  const on = trailStep(null, 0.1, c, me(3, 0), 5, 0, 0, 100);
+  assert.equal(trailStep(on, 0.1, c, me(3.5, 0), 0, REEF_TRAIL.rush + 1, 0, 100.1).what, "fled");
+  assert.equal(trailStep(on, 0.1, c, me(3.5, 0, false), 0, 0.5, 0, 100.1).what, "home");
+  // Facing you as they come.
+  const k1 = trailFishAt(reefFishAt(c, rf, 0, 5), c, rf, 0, 5, 1, me(6, 0));
+  const face = Math.atan2(-(c.x + 6 - k1.x), -(c.z - k1.z));
+  assert.ok(Math.abs(Math.atan2(Math.sin(k1.yaw - face), Math.cos(k1.yaw - face))) < 1e-6, "faces you");
+  assert.equal(k1.scale, 1);
+  assert.match(trailLine("trail", "little blue damselfish", "brain coral", "Nyo"), /damselfish.*Nyo|Nyo.*damselfish/);
+  assert.match(trailLine("home", "little blue damselfish", "brain coral"), /dart.*brain coral|brain coral.*dart/);
+});
