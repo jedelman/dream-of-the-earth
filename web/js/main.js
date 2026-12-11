@@ -78,7 +78,7 @@ import { buildPlants } from "./plants.js";
 import { buildInsects } from "./insects.js";
 import { buildCritters } from "./critters.js";
 import { buildFish } from "./fish.js";
-import { shoalLine, SCATTER_LINE, coralLine, anemoneLine, HIDE_LINE, trailLine, shoalFollowLine, cleanerLine, leapLine, runLine } from "./fishlife.js";
+import { shoalLine, SCATTER_LINE, coralLine, anemoneLine, HIDE_LINE, trailLine, defendLine, shoalFollowLine, cleanerLine, leapLine, runLine } from "./fishlife.js";
 import { riverAt, nearestOnStem, advance as alongRiver, pointAt, rideLine } from "./riverride.js";
 import { LANDMARKS, landmarkQuery } from "./landmarks.js";
 import { governDetail, median, DETAIL_MIN, DETAIL_MAX } from "./detail.js";
@@ -2100,7 +2100,7 @@ function touchCritter(key) {
   logLine(c.brood ? broodLine(c.name, c.brood, myName, hashString(key), critterTouches++) : critterLine(c.kind, c.name, myName, hashString(key), critterTouches++) + (c.following ? ` ${followLine("start", c.name, c.kind)}` : ""), "creature");
 }
 /** Under the sea: a shoal scattered by a rush now and then says so; touched gently, it swirls round you. */
-let scatteredAt = -10, scatteredEver = false, shoalTouches = 0, hidAt = -30, hidEver = false, cleanedN = 0, stationAt = -60, leftAt = -30, trailAt = -30, trailN = 0, trailTold = null;
+let scatteredAt = -10, scatteredEver = false, shoalTouches = 0, hidAt = -30, hidEver = false, cleanedN = 0, stationAt = -60, leftAt = -30, trailAt = -30, trailN = 0, trailTold = null, nipAt = -30, nipN = 0, nipEver = false, nipTold = null, biteAt = -1;
 const NUMBER = ["no", "one", "two", "three"];
 // Your body's radius, for the cleaners to pick at your skin, cached per creature.
 let reachFor = null, reachM = 1.4;
@@ -2119,6 +2119,19 @@ function fishNews(events, t) {
         bursts.emit({ at: new THREE.Vector3(state.pos.x, state.pos.y + myReach() * 0.5, state.pos.z), colors: [new THREE.Color(0xcff6ff), new THREE.Color(0xffffff)], n: 16, spread: myReach() * 0.8, up: 1.6, fall: -0.4, life: 1.8 });
         logLine(cleanerLine("clean", myName, ev.coral.name, n, cleanedN++), "creature");
       }
+      continue;
+    }
+    if (ev.rf && (ev.what === "nip" || ev.what === "off" || ev.what === "bite")) {
+      // Damselfish nipping you off their patch (12-11): a tick and a fleck for each nip, the start and the end now and then.
+      if (ev.what === "bite") {
+        if (t - biteAt > 0.15) { sound.nip(); biteAt = t; }
+        bursts.emit({ at: new THREE.Vector3(ev.x, ev.y, ev.z), colors: [new THREE.Color(0x9fd4ff), new THREE.Color(0xffffff)], n: 3, spread: 0.25, up: 0.8, fall: -0.3, life: 0.6 });
+        continue;
+      }
+      if (ev.what === "off") sound.bubble(1);
+      const pair = ev.what === "off" && nipTold === ev.coral.key;
+      if (ev.what === "nip" ? t - nipAt > 20 : pair) { logLine(defendLine(ev.what, ev.rf.name, ev.coral.name, myName, nipN++, ev.what === "nip" && !nipEver), "creature"); nipAt = t; if (ev.what === "nip") nipEver = true; }
+      nipTold = ev.what === "nip" && nipAt === t ? ev.coral.key : pair ? null : nipTold;
       continue;
     }
     if (ev.rf && (ev.what === "trail" || ev.what === "home" || ev.what === "fled")) {

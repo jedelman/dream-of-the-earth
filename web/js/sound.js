@@ -173,6 +173,13 @@ export const sound = {
     for (let i = 0; i < n; i++) { const f = 520 + ((i * 337) % 5) * 140; tone("sine", f, f * 1.9, t + i * 0.07 + (i % 2) * 0.02, 0.06, 0.07); }
     noise(t, 0.3, 0.05, "lowpass", 900, 400, 1);
   },
+  /** A damselfish's nip: a tiny tick, under the water. */
+  nip() {
+    if (!audio()) return;
+    const t = ctx.currentTime;
+    tone("triangle", 2600, 1500, t, 0.035, 0.05);
+    noise(t, 0.05, 0.04, "bandpass", 3200, 2200, 2);
+  },
   /** Wings: little birds taking off. */
   flutter() {
     if (!audio()) return;

@@ -381,6 +381,89 @@ const TRAIL_LINES = {
 /** A trailing coral's news: "trail", "home" or "fled". name: the fish (plural); me: your creature's name. */
 export const trailLine = (what, name, coral, me = "you", k = 0) => pickOf(TRAIL_LINES[what](name, coral, me), hash2(k | 0, 11, 113));
 
+// ---- Damselfish that nip at you over their patch (12-11, overnight) ----
+// The sea's "Next, maybe": "reef fish that nip at a creature that lingers over a damselfish's patch (real damselfish
+// chase much bigger fish off)". Little blue damselfish don't hide from you and don't take to you: their coral head is
+// their patch, and linger over it and they come up at you, each one darting in to nip your side and back, over and over,
+// until you swim off it. They see you to its edge, then go home, very pleased with themselves. Where they are at home is
+// shared; the defending is this phone's alone, like the hiding.
+
+/** patch: how far round their coral is theirs (m, plus half the coral's size and your radius); over: how high over the
+ * coral's top it's still theirs (m); linger: how long you can hang about over it before they come at you (s); slow:
+ * moving slower than this (m/s) counts as lingering; past: how far beyond their patch before they give up (m); leash:
+ * how far from their coral they'll chase (m, plus half its size); gap: how far off your skin they wait between nips (m);
+ * beat: seconds between one fish's nips; lunge: the part of a beat spent darting in and back; come/back: how long they
+ * take to come up at you, and to go home (s). */
+export const DAMSEL = { patch: 3, over: 6, linger: 2, slow: 2.5, past: 2.5, leash: 5, gap: 1.4, beat: [1.1, 1.9], lunge: 0.28, come: 0.4, back: 0.8 };
+/** Which of a reef's little fish defend their patch. */
+export const defends = (rf) => !!rf && /damselfish/.test(rf.name);
+
+/**
+ * A damselfish patch and you, after dt more seconds. s: { on, k (0..1, how far they've come up at you), linger } or
+ * null; c: the coral; me: { x, y, z, r, swimming }; speed (m/s). Returns { on, k, linger, what: "nip" (they've come at
+ * you) | "off" (they've seen you off their patch) | null }.
+ */
+export function defendStep(s, dt, c, me, speed) {
+  let { on = false, k = 0, linger = 0 } = s ?? {};
+  const r = me.r ?? 1.4, d = Math.hypot(c.x - me.x, c.z - me.z), edge = c.size * 0.5 + DAMSEL.patch + r;
+  const over = me.swimming && d < edge && me.y < c.floor + c.size + DAMSEL.over + r;
+  let what = null;
+  if (!on) {
+    linger = over && speed < DAMSEL.slow ? linger + dt : 0;
+    if (linger >= DAMSEL.linger) { on = true; what = "nip"; }
+  } else if (!me.swimming) { on = false; linger = 0; }
+  else if (d > edge + DAMSEL.past || me.y > c.floor + c.size + DAMSEL.over + r + DAMSEL.past) { on = false; linger = 0; what = "off"; }
+  k = on ? Math.min(1, k + dt / DAMSEL.come) : Math.max(0, k - dt / DAMSEL.back);
+  return { on, k, linger, what };
+}
+
+/**
+ * A damselfish defending its patch: its place at home (from reefFishAt) drawn by k (0..1) up to wait a little way off
+ * your skin, between its coral and you, each on its own side; and on its own beat it darts in to nip you and back.
+ * Never further from its coral than the leash, never into the seabed. Returns the pose, plus lunge (0..1, how far in it
+ * is), beat (which of its nips this is, to count them) and bite (it's touching you, at the height of a lunge).
+ */
+export function defendFishAt(home, c, rf, i, t, k, me) {
+  if (!(k > 0)) return { ...home, lunge: 0, beat: -1, bite: false };
+  const r = me.r ?? 1.4, g = hash2(Math.floor(rf.seed * 1e6), i, 53);
+  const dx = me.x - c.x, dz = me.z - c.z, d = Math.hypot(dx, dz) || 1e-6, ux = dx / d, uz = dz / d;
+  // Each fish waits on its own side of the line from their coral to you.
+  const side = (i - (rf.n - 1) / 2) * 0.9 + 0.3 * (unit(g) - 0.5), px = -uz, pz = ux;
+  const reach = c.size * 0.5 + DAMSEL.leash, along = Math.max(0, Math.min(d - r - DAMSEL.gap, reach));
+  const floor = c.floor + 0.5, wy = Math.max(floor, Math.min(me.y + 0.5 * (unit(g, 2) - 0.5), c.floor + c.size + DAMSEL.over + 2));
+  const wx = c.x + ux * along + px * side, wz = c.z + uz * along + pz * side;
+  // The nip: dart in to your skin and back, on a beat of its own.
+  const beat = DAMSEL.beat[0] + (DAMSEL.beat[1] - DAMSEL.beat[0]) * unit(g, 4), tt = t + unit(g, 6) * beat;
+  const n = Math.floor(tt / beat), u = tt / beat - n, lunge = u < DAMSEL.lunge ? Math.sin((Math.PI * u) / DAMSEL.lunge) : 0;
+  const tx = me.x - wx, ty = me.y - wy, tz = me.z - wz, td = Math.hypot(tx, ty, tz) || 1e-6;
+  const inTo = Math.max(0, td - r - 0.1), canReach = inTo < DAMSEL.gap + 1.2; // out at the leash's end, they only glare
+  const go = canReach ? lunge * smooth(Math.max(0, Math.min(1, k))) : 0;
+  const sx = wx + (tx / td) * inTo * go, sz = wz + (tz / td) * inTo * go, sy = Math.max(floor, wy + (ty / td) * inTo * go);
+  const m = smooth(Math.max(0, Math.min(1, k))), wob = 0.15 * Math.sin(t * 3.1 + i * 2);
+  const x = home.x + (sx - home.x) * m, y = home.y + (sy + wob - home.y) * m, z = home.z + (sz - home.z) * m;
+  const face = Math.atan2(-(me.x - x), -(me.z - z) + 1e-9);
+  return {
+    x, y, z, yaw: home.yaw + wrapAngle(face - home.yaw) * m, wag: home.wag + t * (8 + 20 * go) * m, scale: home.scale + (1 - home.scale) * m,
+    lunge: go, beat: n, bite: k >= 0.95 && go > 0.9,
+  };
+}
+
+const DEFEND_LINES = {
+  nip: (name, coral, me) => [
+    `The ${name} don't want ${me} over their ${coral}. Up they come, and nip!`,
+    `Nip, nip: the ${name} come at ${me} from their ${coral}, each one smaller than ${me}'s eye. This patch is theirs.`,
+    `The ${name} rise off their ${coral}, fins up, and dart in to nip at ${me}'s sides.`,
+  ],
+  off: (name, coral, me) => [
+    `The ${name} see ${me} off their patch and go back to their ${coral}, very pleased with themselves.`,
+    `That's far enough for the ${name}: they turn at the edge of their patch and go home to their ${coral}.`,
+    `The ${name} chase ${me} to the edge of their patch, then settle back over their ${coral}.`,
+  ],
+};
+/** A damselfish patch's news: "nip" or "off". first: the first time, say how to get away. */
+export const defendLine = (what, name, coral, me = "you", k = 0, first = false) =>
+  pickOf(DEFEND_LINES[what](name, coral, me), hash2(k | 0, 13, 127)) + (what === "nip" && first ? " Swim on off their patch and they'll leave you be." : "");
+
 // ---- A shoal that follows you a little way (11-24, overnight) ----
 // The sea's and reefs' "Next, maybe": "fish that follow a sea-born creature a little way". Greet a shoal while you're in
 // the water and, once it has swirled round you, it falls in behind you and comes along: it keeps a few metres off on its

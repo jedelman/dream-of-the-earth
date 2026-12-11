@@ -2,7 +2,7 @@
 // mesh, swaying in the shader and leaning out of your way). Where they are comes from fishlife.js; what they do about
 // you is decided here, on this phone only: rush through a shoal and it scatters, touch it gently and it swirls round you.
 import * as THREE from "three";
-import { SHOAL, KELP, REEF, CORAL_FORMS, shoalHomes, kelpHomes, coralHomes, fishAt, shoalAt, burstAt, swirlAt, BURST_S, REEF_FISH, ANEMONE, reefFishOf, reefFishAt, hideStep, trailStep, trailFishAt, anemoneHomes, anemoneFishAt, visitAt, ANEMONEFISH, shoalFollowStart, shoalFollowStep, shoalHomeS, shoalHomeAt, CLEANER, cleanerOf, cleanerAt, cleanStep, RIVER_FISH, riverFishHomes, leapAt, ringsAt, leapTimes, leapHere, RUN, runStrength } from "./fishlife.js";
+import { SHOAL, KELP, REEF, CORAL_FORMS, shoalHomes, kelpHomes, coralHomes, fishAt, shoalAt, burstAt, swirlAt, BURST_S, REEF_FISH, ANEMONE, reefFishOf, reefFishAt, hideStep, trailStep, trailFishAt, defends, defendStep, defendFishAt, anemoneHomes, anemoneFishAt, visitAt, ANEMONEFISH, shoalFollowStart, shoalFollowStep, shoalHomeS, shoalHomeAt, CLEANER, cleanerOf, cleanerAt, cleanStep, RIVER_FISH, riverFishHomes, leapAt, ringsAt, leapTimes, leapHere, RUN, runStrength } from "./fishlife.js";
 import { curved } from "./curvature.js";
 
 const REGROW_M = 100;
@@ -267,6 +267,8 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
   const stationSeen = new Set();
   const hidden = new Map(); // coral key -> how hidden its fish are (0..1), this phone only
   const trailing = new Map(); // coral key -> its fish trailing you { on, k, told, rest }, this phone only
+  const defending = new Map(); // coral key -> its damselfish defending their patch { on, k, linger }, this phone only
+  const nipped = new Map(); // coral key -> each damselfish's last nip (its beat), so a nip is told once
   const visited = new Map(); // anemone key -> when it was visited (this phone's clock)
   let lastMe = null, still = 0, hidLogged = new Set();
   const glowing = new Map(); // coral key -> when it was touched (this phone's clock)
@@ -325,7 +327,7 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
     for (const c of corals) {
       const rf = reefFishOf(c);
       if (!rf || r + rf.n > REEF_FISH.max) continue;
-      homes.push({ c, rf, i0: r });
+      homes.push({ c, rf, i0: r, defends: defends(rf) });
       for (let k = 0; k < rf.n; k++, r++) { R.colA.setXYZ(r, ...col.setHSL(...rf.body).toArray()); R.colB.setXYZ(r, ...col.setHSL(...rf.accent).toArray()); }
     }
     // Cleaning stations: their cleaners.
@@ -417,6 +419,25 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
       const myR = me.r ?? 1.6;
       for (const h of homes) {
         const { c, rf, i0 } = h, d = Math.hypot(c.x - me.x, c.floor + c.size * 0.6 - me.y, c.z - me.z);
+        if (h.defends) { // Damselfish (12-11): they don't hide or take to you; they nip you off their patch.
+          const df0 = defending.get(c.key);
+          let df = null;
+          if (df0 || Math.hypot(c.x - me.x, c.z - me.z) < c.size + 12) {
+            df = defendStep(df0, dt, c, { x: me.x, y: me.y, z: me.z, r: myR, swimming: me.swimming }, me.speed);
+            if (df.what) events.push({ coral: c, rf, what: df.what });
+            if (df.on || df.k > 0 || df.linger > 0) defending.set(c.key, df); else { defending.delete(c.key); nipped.delete(c.key); }
+          }
+          const dk = df ? df.k : 0, beats = nipped.get(c.key) ?? [];
+          for (let k = 0; k < rf.n; k++) {
+            const f = defendFishAt(reefFishAt(c, rf, k, clock, 0), c, rf, k, clock, dk, me);
+            if (f.bite && beats[k] !== f.beat) { beats[k] = f.beat; nipped.set(c.key, beats); events.push({ coral: c, rf, what: "bite", x: f.x, y: f.y, z: f.z }); }
+            e.set(0, f.yaw, 0);
+            q.setFromEuler(e);
+            R.m.setMatrixAt(i0 + k, m4.compose(p3.set(f.x, f.y, f.z), q, sc.setScalar(rf.size * f.scale)));
+            R.wag.setX(i0 + k, f.wag);
+          }
+          continue;
+        }
         const was = hidden.get(c.key) ?? 0;
         // Trailing you (12-10): once they've come out to you, they come along a little way off their coral.
         const tr0 = trailing.get(c.key);
@@ -644,17 +665,17 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
      * (0..1), on, fish: [{ x, y, z }] }]. */
     reefHomes(x, y, z, r) {
       const out = [];
-      for (const { c, rf, i0 } of homes) {
-        const cy = c.floor + c.size * 0.6;
+      for (const h of homes) {
+        const { c, rf, i0 } = h, cy = c.floor + c.size * 0.6;
         if (Math.hypot(c.x - x, cy - y, c.z - z) >= r) continue;
         const tr = trailing.get(c.key), fish = [];
         for (let k = 0; k < rf.n; k++) { R.m.getMatrixAt(i0 + k, m4); p3.setFromMatrixPosition(m4); fish.push({ x: p3.x, y: p3.y, z: p3.z }); }
-        out.push({ key: c.key, coral: c.name, name: rf.name, n: rf.n, x: c.x, y: cy, z: c.z, size: c.size, hide: hidden.get(c.key) ?? 0, trail: tr?.k ?? 0, on: !!tr?.on, fish });
+        out.push({ key: c.key, coral: c.name, name: rf.name, n: rf.n, x: c.x, y: cy, z: c.z, size: c.size, hide: hidden.get(c.key) ?? 0, trail: tr?.k ?? 0, on: !!tr?.on, defends: !!h.defends, defend: defending.get(c.key)?.k ?? 0, nipping: !!defending.get(c.key)?.on, fish });
       }
       return out;
     },
     /** How hidden a coral head's fish are (0..1), for checks. */
     hiddenAt(key) { return hidden.get(key) ?? 0; },
-    get counts() { return { shoals: shoals.length, lakeShoals: shoals.filter((s) => s.lake).length, fish: F.m.count, kelp: kelp.length, coral: corals.length, reefFish: R.m.count - anemones.length * ANEMONE.fish - stations.reduce((n, h) => n + h.cl.n, 0), anemones: anemones.length, stations: stations.length, cleaning: [...cleaning.values()].filter((s) => s.come > 0).length, hiding: hidden.size, trailing: [...trailing.values()].filter((v) => v.on).length, following: followKey, riverFish: leapers.length, salmon: leapers.filter((h) => h.run).length, run: Math.round(runNow * 100) / 100, leaping: W.m.count }; },
+    get counts() { return { shoals: shoals.length, lakeShoals: shoals.filter((s) => s.lake).length, fish: F.m.count, kelp: kelp.length, coral: corals.length, reefFish: R.m.count - anemones.length * ANEMONE.fish - stations.reduce((n, h) => n + h.cl.n, 0), anemones: anemones.length, stations: stations.length, cleaning: [...cleaning.values()].filter((s) => s.come > 0).length, hiding: hidden.size, trailing: [...trailing.values()].filter((v) => v.on).length, defending: [...defending.values()].filter((v) => v.on).length, following: followKey, riverFish: leapers.length, salmon: leapers.filter((h) => h.run).length, run: Math.round(runNow * 100) / 100, leaping: W.m.count }; },
   };
 }
