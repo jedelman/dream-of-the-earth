@@ -49,6 +49,8 @@ your way. Coral reefs grow on warm ones: brain coral, staghorn, table coral and 
 when you brush them. Rush through a shoal and it scatters; swim up gently and greet it, and it swirls round you, then follows you a little way.
 Little fish live on the coral heads and duck inside when you come close; keep still and they come out again, and
 once they're used to you they trail after you a few metres off their coral before darting home.
+Not the little blue damselfish: their coral is their patch, and if you hang about over it they come up and nip at
+you, over and over, until you swim off it.
 Anemones sway among the coral, each with two anemonefish that come out to look at you when you visit.
 Here and there a big coral head is a cleaning station, with little cleaner wrasse bobbing over it: keep still
 beside one and they come and pick you over, nose to tail.

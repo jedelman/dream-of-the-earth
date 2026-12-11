@@ -831,8 +831,29 @@ nothing under the surface but the seabed. (`fishlife.js`, pure and tested; `fish
   `__dream.reefHomes()` lists the coral heads near you with their fish, how hidden, whether they're trailing you and
   where they are on screen. At the game's pixel scale a 0.5 m fish a few metres off is a few pixels, so the shots
   (`docs/shots/2026-12-10-reef-trail/`) are crops.
-- **Next, maybe:** reef fish that nip at a creature that lingers over a damselfish's patch (real damselfish chase much bigger
-  fish off); the run only in rivers that reach
+- **Damselfish nip you off their patch (built 12-11, overnight; `DAMSEL`, `defends`, `defendStep`, `defendFishAt`,
+  `defendLine` in `fishlife.js`; the hook in `fish.js`; the log, a tick (`sound.nip`) and a fleck per nip in main.js).**
+  This section's own "Next, maybe": "reef fish that nip at a creature that lingers over a damselfish's patch (real
+  damselfish chase much bigger fish off)". **The little blue damselfish** (one of the five reef-fish looks, so about one
+  coral head in eleven) no longer hide from you or take to you and trail you: their coral head is their patch (half its
+  size + 3 m round it, plus your radius, and up to 6 m over its top). **Hang about over it for 2 s** (slower than 2.5 m/s,
+  in the water) and they come up at you (0.4 s) and wait 1.4 m off your skin, between their coral and you, each on its
+  own side, facing you; on a beat of its own (every 1.1 to 1.9 s) each darts in to touch your skin and back. Each nip is
+  a tiny tick and a blue-white fleck where it bites. Keeping still doesn't calm them, as in life. **Swim off** and they
+  come with you to the edge (never more than half the coral's size + 5 m from it; out of reach they only glare), and once
+  you're 2.5 m past the patch, or leave the water, they go home (0.8 s). Swim over it at a pace and they let you be. The
+  log says so at most every 20 s ("Nip, nip: the little blue damselfish come at Nyo from their sea fan, each one smaller
+  than Nyo's eye. This patch is theirs."; the first time, "Swim on off their patch and they'll leave you be."), and the
+  seeing-off after it ("The little blue damselfish see Nyo off their patch and go back to their staghorn coral, very
+  pleased with themselves."). At home they're the shared fish on the shared clock; the defending is this phone's alone:
+  nothing stored or sent; no new data, records, lexicons or scopes. Tests: 1 (only damselfish, the same on every phone;
+  lingering vs swimming over, beside, high over, out of the water; every fish nips again and again and each nip touches
+  you; no jumps, never into the seabed or past the leash; seen off, said once; home within a second, back to the shared
+  fish; out of reach they glare; the words). Headless (desktop and Pixel 7) off Sharm el-Sheikh (27.9003, 34.3325; eleven
+  damselfish patches within 160 m), 18 m down by a staghorn with three damselfish: nipping after 2 s, seen off at ~10 m,
+  home; no page errors. `__dream.reefHomes()` gains `defends`, `defend` (0..1) and `nipping`; `counts` gains `defending`.
+  At the game's pixel scale the fish are a few pixels; the nips show as flecks (`docs/shots/2026-12-11-damselfish/`).
+- **Next, maybe:** the run only in rivers that reach
   the open sea (the basins already know their mouths); bears and eagles at the run.
 
 ## Avatars (completely unhinged, 256 triangles)

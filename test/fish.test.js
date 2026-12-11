@@ -458,3 +458,87 @@ test("reef fish that have come out to you trail you a little way off their coral
   assert.match(trailLine("trail", "little blue damselfish", "brain coral", "Nyo"), /damselfish.*Nyo|Nyo.*damselfish/);
   assert.match(trailLine("home", "little blue damselfish", "brain coral"), /dart.*brain coral|brain coral.*dart/);
 });
+
+test("damselfish nip at a creature that lingers over their patch, and see it off to the edge", async () => {
+  const { coralHomes, reefFishOf, reefFishAt, defends, defendStep, defendFishAt, defendLine, DAMSEL } = await import("../web/js/fishlife.js");
+  // Some reefs' coral heads have damselfish, the same on every phone; only they defend.
+  let c = null, rf = null, others = 0;
+  for (const [la, lo] of [[-16.5, 146], [-16.6, 146.1], [-16.4, 145.9], [27.9, 34.33]]) {
+    for (const x of coralHomes(la, lo, sea(la, lo, -10))) {
+      const f = reefFishOf(x);
+      if (f && defends(f)) { c ??= x; rf ??= f; } else if (f) others++;
+    }
+  }
+  assert.ok(c && rf, "some damselfish patches");
+  assert.ok(others > 0, "and other fish that don't defend");
+  assert.equal(defends(null), false);
+  assert.deepEqual(reefFishOf(c), rf, "the same on every phone");
+  const r = 1.4, top = c.floor + c.size;
+  const me = (x, z, swimming = true, y = top + 1) => ({ x: c.x + x, y, z: c.z + z, r, swimming });
+  // Lingering over the patch: they come at you after DAMSEL.linger; not if you swim over it, go by it, or aren't in the water.
+  let s = null;
+  for (let n = 0; n < Math.round(DAMSEL.linger / 0.1) - 1; n++) s = defendStep(s, 0.1, c, me(1, 0), 0.3);
+  assert.equal(s.on, false, "not yet");
+  s = defendStep(s, 0.2, c, me(1, 0), 0.3);
+  assert.equal(s.on, true); assert.equal(s.what, "nip");
+  let q = null;
+  for (let t = 0; t < 5; t += 0.1) q = defendStep(q, 0.1, c, me(1, 0), DAMSEL.slow + 1);
+  assert.equal(q.on, false, "swimming over at a pace");
+  q = null;
+  for (let t = 0; t < 5; t += 0.1) q = defendStep(q, 0.1, c, me(c.size * 0.5 + DAMSEL.patch + r + 1, 0), 0);
+  assert.equal(q.on, false, "beside the patch, not over it");
+  q = null;
+  for (let t = 0; t < 5; t += 0.1) q = defendStep(q, 0.1, c, me(1, 0, true, top + DAMSEL.over + r + 1), 0);
+  assert.equal(q.on, false, "high over it");
+  q = null;
+  for (let t = 0; t < 5; t += 0.1) q = defendStep(q, 0.1, c, me(1, 0, false), 0);
+  assert.equal(q.on, false, "out of the water");
+  // Kept over the patch: they wait off your skin and dart in to nip, each on its own beat; no jumps, never into the seabed.
+  const said = [], nips = new Map();
+  let prev = null, t = 10;
+  for (; t < 18; t += 0.05) {
+    s = defendStep(s, 0.05, c, me(1, 0), 0);
+    if (s.what) said.push(s.what);
+    for (let i = 0; i < rf.n; i++) {
+      const f = defendFishAt(reefFishAt(c, rf, i, t), c, rf, i, t, s.k, me(1, 0));
+      assert.ok(f.y >= c.floor + 0.5 - 1e-9, "over the seabed");
+      if (prev && prev[i]) assert.ok(Math.hypot(f.x - prev[i].x, f.y - prev[i].y, f.z - prev[i].z) < 1.2, `no jumps (${i})`);
+      if (f.bite) { nips.set(`${i}:${f.beat}`, Math.hypot(f.x - c.x - 1, f.y - top - 1, f.z - c.z)); }
+      (prev ??= [])[i] = f;
+    }
+  }
+  assert.deepEqual(said, [], "said once");
+  const perFish = Math.floor(8 / DAMSEL.beat[1]);
+  assert.ok(nips.size >= rf.n * perFish, `every fish nips again and again (${nips.size})`);
+  for (const d of nips.values()) assert.ok(d < r + 0.6, `a nip touches you (${d.toFixed(2)} m)`);
+  // Swim off east: they come with you to the edge, never past the leash, then go home, said once.
+  const reach = c.size * 0.5 + DAMSEL.leash;
+  for (let x = 1; x < 30 && s.on; x += 0.1, t += 0.05) {
+    s = defendStep(s, 0.05, c, me(x, 0), 2);
+    if (s.what) said.push(s.what);
+    for (let i = 0; i < rf.n; i++) {
+      const f = defendFishAt(reefFishAt(c, rf, i, t), c, rf, i, t, s.k, me(x, 0));
+      assert.ok(Math.hypot(f.x - c.x, f.z - c.z) < reach + rf.n + 0.5, "never far from their coral");
+      if (prev && prev[i]) assert.ok(Math.hypot(f.x - prev[i].x, f.y - prev[i].y, f.z - prev[i].z) < 1.2, `no jumps (${i})`);
+      prev[i] = f;
+    }
+  }
+  assert.deepEqual(said, ["off"], "seen off");
+  for (let k = 0; k < 10; k++) s = defendStep(s, 0.1, c, me(40, 0), 2);
+  assert.equal(s.k, 0, "home within a second");
+  const f0 = reefFishAt(c, rf, 0, t), f1 = defendFishAt(f0, c, rf, 0, t, 0, me(40, 0));
+  assert.equal(f1.x, f0.x); assert.equal(f1.y, f0.y); assert.equal(f1.bite, false, "at home it's the shared fish");
+  // Leaving the water ends it quietly; out at the leash's end they only glare, facing you.
+  let w = defendStep(null, DAMSEL.linger + 0.1, c, me(1, 0), 0);
+  w = defendStep(w, 0.1, c, me(1, 0, false), 0);
+  assert.equal(w.on, false); assert.equal(w.what, null);
+  const g = defendFishAt(reefFishAt(c, rf, 0, 3), c, rf, 0, 3, 1, me(c.size * 0.5 + DAMSEL.leash + r + 9, 0));
+  assert.equal(g.lunge, 0, "too far to reach: no nip");
+  const face = Math.atan2(-(c.x + c.size * 0.5 + DAMSEL.leash + r + 9 - g.x), -(c.z - g.z));
+  assert.ok(Math.abs(Math.atan2(Math.sin(g.yaw - face), Math.cos(g.yaw - face))) < 1e-6, "faces you");
+  // The words.
+  assert.match(defendLine("nip", rf.name, c.name, "Nyo", 0, true), /damselfish.*Nyo|Nyo.*damselfish/);
+  assert.match(defendLine("nip", rf.name, c.name, "Nyo", 0, true), /Swim on off their patch/);
+  assert.doesNotMatch(defendLine("nip", rf.name, c.name, "Nyo", 0, false), /Swim on/);
+  assert.match(defendLine("off", rf.name, c.name, "Nyo", 1), new RegExp(c.name));
+});
