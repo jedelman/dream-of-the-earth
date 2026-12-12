@@ -75,7 +75,8 @@ worn, points the way.
 shore's height. Rivers run downhill: flecks drift down them, and wading in, you're told its name and which way it
 runs.
 Touch the water (E): the sea tells you its tide, by where the Moon and the Sun really are; a river or a lake tells
-you where its water is going.
+you where its water is going. Tap a ley node's pillar of light from afar and it flares, tells you which node it
+stands over and how far which way, and (within 30 km) you set off for the stones at its foot.
 
 **Your atlas** is a map of where you've been: the Earth in its climate's colours, under cloud everywhere else. The
 shrines, ley nodes and landmarks you've found are marked on it, to tap and travel back to. The river basins you know
