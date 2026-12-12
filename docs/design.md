@@ -269,7 +269,7 @@ boreal → tundra → ice. Latitude sets which rung you start on, and elevation 
     tapping one (a 20 px target) walks you up first, like a butterfly. The nearest few flare together in
     yellow-green sparks, a soft rising bell plays (WebAudio), and the log says something that varies by hash. The
     drift the vertex shader flies is mirrored on the CPU (`fireflyAt`, tested), so a touch finds the firefly where
-    you see it. No new data, nothing stored. Still on the list: ley pillars (the sea came 11-15, below).
+    you see it. No new data, nothing stored. The sea came 11-15 and the ley pillars 12-12 (both below).
   - **Water answers (built 11-15, overnight, from the same list; `tides.js`, `waterHere` and `touchWater` in
     `main.js`):** afloat within 6 m of the surface (a swimmer who dropped in rests a few metres under), or on a beach with the sea within 30 m, the prompt is "(E) Splash the sea";
     wading in a river or a lake, "Drink from the Loire" / "Drink from Lago Titicaca". A splash of white and pale-blue
@@ -295,6 +295,35 @@ boreal → tundra → ice. Latitude sets which rung you start on, and elevation 
     - Tests: 6 (high water under the Moon, two highs a day about 12 h 25 min apart, turns are real turns, springs
       swing wider than neaps, the words, the prompt's place). Headless, desktop and Pixel 7: the sea off Virginia
       Beach afloat and from the beach, the Loire, Lago Titicaca.
+  - **Ley pillars answer (built 12-12, overnight, the last of the same list; `pillars.js`, `pillarAt` and `touchPillar`
+    in `main.js`, `flare` in `highways.js`):** you wake a few kilometres from a ley node, and its pillar of light is the
+    tallest thing in sight, but a tap on it used to fall through to whatever ground lay behind (Jason, 11-10, on the
+    nodes: "I'm so lost 🤣"). Now a tap on a pillar from afar (wearing the prism, or with ley sight; without, there's
+    no light there to tap) is answered:
+    - **It flares** (that pillar alone: each has its own material now, brightening from 0.22 to 0.6 and settling over a
+      few seconds) with the stones' chime, and **the log says which node it is, how far and which way:** "That pillar of
+      light stands over Bordeaux, France, 3.6 km north-east of here. Nine standing stones ring its foot: step in among
+      them and the light lifts you to the highways. You set off for it." (shorter after the first; at sea the stones
+      float).
+    - **You set off for its stones** by tap-to-move, on foot, by water or on the wing as your creature goes, if it's
+      within 30 km; past that it only tells you ("It's too far to set off for from here."). Arriving: "You're at the
+      foot of the light over Bordeaux, France. The stones stand round you: step in among them to be lifted.", with the
+      stones' own prompt up. **Stepping in is still yours to do:** being lifted into the ring is a commitment a stray tap
+      shouldn't make.
+    - **Finding it:** the tap's ray against each pillar as an upright column from its foot (the land, or the sea's
+      surface) to 250 m over its ring, on the curved Earth like the highways' tap. A pillar 20 km off is a few pixels
+      wide, so the column a tap may hit widens with distance (1.8% of it, never under the drawn 60 m). Whatever is
+      nearer along the ray (a hill, a tree, a butterfly) still wins. Within 200 m of a pillar a tap means the ground, as
+      before: the stones are right there.
+    - This phone's alone: nothing stored or sent; no new data, records, lexicons or scopes. Tests: 6
+      (`test/pillars.test.js`: on it, beside, behind, under its foot, over its top; a pillar on a plateau; the Earth's
+      curve at 150 km; the nearest wins and one you stand by is left alone; the words; the flare). Headless (desktop and
+      Pixel 7) by the Bordeaux node (45° N, 0°; `?seed=7&born=land&lat=44.975&lon=-0.03`): the tap, the flare, the line,
+      the trip; from 390 m the walk to the stones and the arrival line with "Step into the stones" up; from 36 km the
+      too-far line and no trip; with the prism off, nothing to tap; no page errors. `__dream.pillars()` lists the
+      pillars near you with where each is on screen. Shots in `docs/shots/2026-12-12-ley-pillars/`.
+    - **Not done:** the stones themselves still can't be tapped from afar (a tap on them walks you to the ground
+      there, and the prompt does the rest).
 
 ## The camera: a director (built 11-08, Jason: "let's make the camera a little more semantic and cinematic")
 `web/js/director.js`, with the maths in `web/js/camerawork.js` (tested).

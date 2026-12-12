@@ -6,7 +6,9 @@ import { network, greatCircle, rankScale } from "./ley.js";
 import { latLonToVec, vecToLatLon, DEG } from "./geo.js";
 import { halfWidth, highwayAltitude } from "./ride.js";
 import { curveUniform, curved, CURVE_GLSL } from "./curvature.js";
+import { pillarGlow } from "./pillars.js";
 
+const PILLAR_REST = 0.22; // a pillar's opacity when nobody has just touched it
 const RADIUS = 320000; // draw highways within 320 km: past the horizon from 3 km up
 
 const vertexShader = /* glsl */ `
@@ -148,7 +150,8 @@ export function buildHighways(frame, heightAt) {
   // ground (or the sea) up to the ring. Step into the stones at its foot
   // (stones.js) and it lifts you to the ring, wings or not.
   const pillars = [];
-  const pillarMat = curved(new THREE.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }), "-pillar");
+  // Each pillar has its own material, so one that's touched from afar can flare by itself (pillars.js).
+  const pillarMat = () => curved(new THREE.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: PILLAR_REST, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }), "-pillar");
   const ringMat = curved(new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }), "-ring");
   for (const node of network().nodes) {
     const v = node.vec;
@@ -163,12 +166,12 @@ export function buildHighways(frame, heightAt) {
     const ground = heightAt(l.x, l.z);
     const bottom = ground >= 0 ? ground : -200; // from the land, or from just under the sea
     const h = top + 250 - bottom;
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(60, 60, h, 6, 1, true), pillarMat);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(60, 60, h, 6, 1, true), pillarMat());
     pillar.position.set(l.x, bottom + h / 2, l.z);
     pillar.frustumCulled = false;
     pillar.renderOrder = 2;
     group.add(pillar);
-    pillars.push({ x: l.x, z: l.z, top, node });
+    pillars.push({ x: l.x, z: l.z, top, node, mat: pillar.material, touchedAt: -Infinity });
   }
 
   // Always additive: light adds to light. Over a bright sky the gold can burn to
@@ -178,6 +181,11 @@ export function buildHighways(frame, heightAt) {
     pillars,
     /** Show the thin overview lines (when the camera is high). */
     overview(on) { overview.visible = on; },
-    update(t) { for (const m of materials) m.uniforms.time.value = t; },
+    /** A pillar touched from afar flares, then settles (t: the same clock update() gets). */
+    flare(pillar, t) { pillar.touchedAt = t; },
+    update(t) {
+      for (const m of materials) m.uniforms.time.value = t;
+      for (const pl of pillars) pl.mat.opacity = pillarGlow(t - pl.touchedAt, PILLAR_REST);
+    },
   };
 }
