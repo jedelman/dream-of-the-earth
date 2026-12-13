@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON } from "./weather.js";
+import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -146,9 +146,25 @@ const fragmentShader = /* glsl */ `
       float cellv = line > 0.01 ? smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r) : 0.0;
       storm = min(1.0, storm * mul + 0.6 * line * smoothstep(0.55, 0.9, cover) * (1.0 - smoothstep(28.0, 40.0, abs(lat))) * cellv);
     }
+    // Valley winds (as weather.js): on a sunny afternoon the air climbs the slopes and cumulus caps the ridges and
+    // peaks (storms in warm air), the valleys between stay clear; at night it drains down and the summits clear.
+    vec2 lh = land(xz);
+    float rise = lh.r - lh.g;
+    {
+      float hour = mod(uUtcH + (uLon0 + xz.x / uKx) / 15.0, 24.0);
+      float season = smoothstep(0.35, 0.85, cos(radians(lat - uDecl)));
+      float vday = season * smoothstep(9.0, 12.0, hour) * (1.0 - smoothstep(17.0, 19.5, hour));
+      float vnight = season * (hour < 12.0 ? 1.0 - smoothstep(6.0, 9.0, hour) : smoothstep(19.0, 21.5, hour));
+      float ridge = smoothstep(${VALLEY_RISE[0].toFixed(1)}, ${VALLEY_RISE[1].toFixed(1)}, rise);
+      float cap = vday * smoothstep(10.5, 15.0, hour) * ridge;
+      float vmul = 1.0 - 0.45 * vday * smoothstep(100.0, 500.0, -rise) - 0.35 * vnight * ridge;
+      cover = min(1.0, cover * vmul + 0.55 * cap);
+      float cellv = cap > 0.01 ? smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r) : 0.0;
+      storm = min(1.0, storm * vmul + 0.55 * cap * smoothstep(0.6, 0.92, cover) * (1.0 - smoothstep(42.0, 56.0, abs(lat))) * cellv);
+    }
     // Orography and lenticulars (as weather.js), in the prevailing wind, or the monsoon's westerly
     // (where the rains are, over the land from Africa to Australia, once the wet season is under way), or a mix while it turns.
-    float here = land(xz).g;
+    float here = lh.g;
     float moist = texture(tWeather, q / ${WEATHER_KM[0].toFixed(1)} + vec2(0.19, 0.53)).r;
     float al = abs(lat), lon = mod(uLon0 + xz.x / uKx + 180.0, 360.0) - 180.0;
     float mw = smoothstep(${MONSOON_LON[0].toFixed(1)}, ${MONSOON_LON[1].toFixed(1)}, lon) * (1.0 - smoothstep(${MONSOON_LON[2].toFixed(1)}, ${MONSOON_LON[3].toFixed(1)}, lon)) * smoothstep(-${MONSOON_SEA.toFixed(1)}, 10.0, coast) * smoothstep(${MONSOON_WIND[0].toFixed(2)}, ${MONSOON_WIND[1].toFixed(2)}, hs) * smoothstep(3.0, 6.0, al) * (1.0 - smoothstep(edge - 1.5, edge + 1.5, al));
@@ -582,6 +598,14 @@ export function buildSkyShader() {
       const i = Math.round(((x - shore.x0) / shore.span) * (shore.size - 1)), j = Math.round(((z - shore.z0) / shore.span) * (shore.size - 1));
       if (i < 0 || j < 0 || i >= shore.size || j >= shore.size) return -BREEZE_FAR;
       return (shore.data[(j * shore.size + i) * 4 + 2] - 128) / 2;
+    },
+    /** The land at a world point from the sky's terrain texture: { height, broad } in metres (null outside it), for the valley winds. */
+    reliefAt(x, z) {
+      if (!shore) return null;
+      const i = Math.round(((x - shore.x0) / shore.span) * (shore.size - 1)), j = Math.round(((z - shore.z0) / shore.span) * (shore.size - 1));
+      if (i < 0 || j < 0 || i >= shore.size || j >= shore.size) return null;
+      const k = (j * shore.size + i) * 4;
+      return { height: shore.data[k] * 30, broad: shore.data[k + 1] * 30 };
     },
     /** A new world: give the sky the land around it (±240 km), for orographic clouds and their bases, and its shores for the breezes. */
     setWorld(terrain) {

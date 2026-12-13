@@ -1,7 +1,7 @@
 // Dream of the Earth, single-player: a low-poly piece of the real Earth near a
 // ley node, its real sun, the golden highways you can ride, and one creature.
 import * as THREE from "three";
-import { seasonAt, seasonLine } from "./weather.js";
+import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE } from "./weather.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
 import { sunPosition, sunDirection } from "./sun.js";
@@ -436,7 +436,25 @@ function discoverPlaces() {
   if (added) keepAtlas();
   knowBasin(ll);
   wade();
-  if (!state.ride) seasonHere(ll);
+  if (!state.ride) { seasonHere(ll); valleyHere(ll); }
+}
+// Valley winds (12-13): on a summer afternoon among mountains the air climbs the slopes and every summit wears a cap of
+// cumulus. The sky shows it; on the first such afternoon in a stretch of country (~220 km), the log names it, once a day.
+let valleySaid = "";
+function valleyHere(ll) {
+  if (state.realm) return;
+  let ridge = 0; // the most any land within ~8 km stands above its broad surroundings (m)
+  for (let dz = -8000; dz <= 8000; dz += 4000) for (let dx = -8000; dx <= 8000; dx += 4000) {
+    const r = skyPass.reliefAt(state.pos.x + dx, state.pos.z + dz);
+    if (r) ridge = Math.max(ridge, r.height - r.broad);
+  }
+  const now = realNow(), v = valleyWind(ll.lat, ll.lon, now), on = v.day * v.grow > 0.6 && ridge >= VALLEY_RISE[1];
+  window.__dream.valley = { ...v, ridge, on };
+  if (!on) return;
+  const key = `${Math.floor((now + (ll.lon / 15) * 3600) / 86400)}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+  if (key === valleySaid) return;
+  valleySaid = key;
+  logLine(valleyLine(Math.round(ll.lat * 7 + ll.lon * 3)), "sky");
 }
 // Monsoons (12-06): where the year has a wet season and a dry one, you're told which it is when you come there (once for
 // each stretch of country, about 220 km, and again if the season has turned). The sky shows it; this names it.
