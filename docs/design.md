@@ -2223,6 +2223,39 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        the field at every coast); the wind is still only east or west, so a range that runs east-west (the Himalaya's
        front, Java) gets nothing from a monsoon that really blows across it; one longitude rule stands in for the
        real pattern.
+   - **Valley winds (built 12-13, overnight):** from the "Next" list in projects.md: "monsoon winds reversing, lake
+     breezes, valley winds". The monsoon winds came 12-07; this is the valley winds.
+     - **What it does:** on a sunny day the slopes warm before the air over the valleys does, so from late morning the
+       air climbs them and rises off the ridges and peaks. Through the afternoon cumulus builds over them, a cap on
+       each summit, and in warm air the biggest grow into a storm before evening. The valleys between, where the air
+       sinks to make up for it, stay clearer. After sunset the air drains back down, the caps go, and the summits are
+       clearer than the plains till morning.
+     - **How (`valleyWind`, `valleyCover`, `valleyed` in `weather.js`; mirrored in the sky shader):** "rise" is how far
+       the land stands above its broad surroundings: the sky's terrain texture's height minus its ~15 km blur (3.75 km
+       texels over 480 km). A rise of 150 m starts a cap and 700 m caps fully (`VALLEY_RISE`); valleys from 100 to
+       500 m below sink. Flat land, high or low (a plateau), has none. Timed by local solar time and the noon sun like
+       the sea breezes: climbing from 9 to 12, caps building from 10:30 to 15:00, gone by 19:30; draining from 19:00
+       to 9:00. Storms grow on caps only where the cover is already high and the air is warm (fading out from 42° to
+       56°), in the same ~10 km cells as the breezes' storms. Applied after the sea breeze and before the mountains'
+       wind, so a windward range gets both.
+     - **The words:** on the first afternoon you're among capped peaks (any land within ~8 km standing 700 m over its
+       surroundings, with the caps mostly built), the log says, once a day for each stretch of ~220 km: "The sun has
+       warmed the slopes all day, and the air is climbing them: cumulus is building over the peaks." (or "Warm air is
+       running up the valleys and off the ridges. Every summit around wears a cap of cloud this afternoon.").
+       `__dream.valley` shows `{ day, grow, night, ridge, on }` for checks.
+     - **Tested** in `test/clouds.test.js`: the timing (none at 7, full at 15, draining at night, faint in a high
+       winter, strong in the southern summer, by local solar time anywhere); more cap the higher the rise; flat land
+       untouched; storms in warm air and not at 62°; in `weatherAt`, a range of 900 m ridges at 46° N in July is much
+       cloudier over its ridges and clearer in its valleys than the same plain, and its summits clear at night.
+     - **Seen (headless, desktop and Pixel 7, no page errors):** east of Aconcagua (`?seed=7&born=land&lat=-32.9&lon=-69.6`),
+       15:30 local on 13 December (the southern summer), against `main` at the same instant: cumulus tufts over the
+       foothill ridges where `main` has none; from 2.5 km up on a phone, caps standing on the peaks ahead. The log
+       line fires there in the afternoon and not at 8 in the morning. `docs/shots/2026-12-13-valley-winds/`.
+     - **Not true to life:** the texture's 3.75 km cells see ranges and big peaks, not single crags, so small hills
+       get nothing; there's no valley fog at dawn (cloud lives above the base, 1.5 km over the broad land); the
+       caps don't drift up-valley with a real valley wind, they just sit over the high ground; real afternoon storms
+       depend on the day's moisture, which this only partly reads (through the cover already there). Nothing stored
+       or sent; no new data, records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,

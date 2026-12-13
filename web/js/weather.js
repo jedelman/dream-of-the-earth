@@ -109,6 +109,50 @@ export function breezeCover(coast, b) {
   return { add: 0.5 * line + 0.3 * offshore, mul, line };
 }
 
+// Valley winds (12-13, overnight; the docs' "Next": "monsoon winds reversing, lake breezes, valley winds"). On a
+// sunny day the slopes warm before the air over the valleys does, so from late morning the air climbs them (the valley
+// wind, up the valleys and up the slopes) and rises off the ridges and peaks: cumulus builds over them through the
+// afternoon, a cap on each summit, and in warm air the biggest grow into a storm before evening, while the valleys
+// between, where the air sinks to replace it, stay clear. After sunset the slopes cool first and the air drains back
+// down (the mountain wind): the caps go, and the summits stand clear under the stars. "rise" is how far the land stands
+// above its broad surroundings (the sky's terrain texture: height minus the ~15 km blur), so a range's ridges and peaks
+// lift and its valleys sink; flat land, high or low, has none. By local solar time and the noon sun, like the breezes.
+export const VALLEY_RISE = [150, 700]; // metres above the broad land: a ridge starts to cap, and caps fully
+/**
+ * The valley wind over a place: { day (0..1, the air climbing the slopes), grow (0..1, how far the afternoon's
+ * cumulus have built), night (0..1, the air draining down) }.
+ */
+export function valleyWind(lat, lon, unixSeconds) {
+  const hour = ((((unixSeconds / 3600 + lon / 15) % 24) + 24) % 24); // local solar time
+  const season = smoothstep(0.35, 0.85, Math.cos(((lat - declination(unixSeconds)) * Math.PI) / 180));
+  const day = season * smoothstep(9, 12, hour) * (1 - smoothstep(17, 19.5, hour));
+  const night = season * (hour < 12 ? 1 - smoothstep(6, 9, hour) : smoothstep(19, 21.5, hour));
+  return { day, grow: smoothstep(10.5, 15, hour), night };
+}
+/**
+ * What the valley wind does to the cover where the land stands `rise` metres above its surroundings (negative in a
+ * valley): { add, mul, cap } (cap, 0..1: how much of a summit's cumulus sits here, which can grow a storm in warm air).
+ */
+export function valleyCover(rise, v) {
+  const cap = v.day * v.grow * smoothstep(VALLEY_RISE[0], VALLEY_RISE[1], rise);
+  const sink = smoothstep(100, 500, -rise);
+  return { add: 0.55 * cap, mul: 1 - 0.45 * v.day * sink - 0.35 * v.night * smoothstep(VALLEY_RISE[0], VALLEY_RISE[1], rise), cap };
+}
+/** Cover and storm with the valley wind where the land stands `rise` m above its surroundings; summer peaks in warm air storm. */
+export function valleyed(cover, storm, lat, rise, v, cell = 1) {
+  const k = valleyCover(rise, v);
+  const c = Math.min(1, cover * k.mul + k.add);
+  const warm = 1 - smoothstep(42, 56, Math.abs(lat));
+  return [c, Math.min(1, storm * k.mul + 0.55 * k.cap * smoothstep(0.6, 0.92, c) * warm * cell)];
+}
+/** What the log says on a summer afternoon among peaks capped with cloud (i: a seed, for the wording). */
+export function valleyLine(i = 0) {
+  return [
+    "The sun has warmed the slopes all day, and the air is climbing them: cumulus is building over the peaks.",
+    "Warm air is running up the valleys and off the ridges. Every summit around wears a cap of cloud this afternoon.",
+  ][Math.abs(i) % 2];
+}
+
 // Monsoons: the rains follow the sun. The belt of rising, raining air sits under the high sun,
 // about five weeks behind it (the land and sea take that long to warm), and over the continents
 // it swings far from the equator: in a hemisphere's summer the rains reach to 24° over land (the
@@ -181,9 +225,10 @@ export function breezed(cover, storm, lat, coast, b, cell = 1) {
  * The weather over a place: { n, cover (0..1), storm (0..1), base (m), top (m) }, and
  * with `broad`, the lenticulars: lens (strength 0..1) and crest (m), and west (0..1, the monsoon wind).
  * broad(lat, lon), if given, is the broad (~15 km smoothed) land height there in metres;
- * coast(lat, lon), if given too, the signed distance to the shore in km (land +, sea -), for the breezes and the monsoon.
+ * coast(lat, lon), if given too, the signed distance to the shore in km (land +, sea -), for the breezes and the monsoon;
+ * height(lat, lon), if given too, the land's own height there in metres (unblurred), for the valley winds.
  */
-export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null) {
+export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null, height = null) {
   const [qx, qz] = airKm(lat, lon, unixSeconds);
   const f = weatherField();
   const n = 0.65 * sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[0], qz / WEATHER_KM[0]) + 0.35 * sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[1] + 0.37, qz / WEATHER_KM[1] + 0.37);
@@ -197,6 +242,7 @@ export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null) {
   if (!broad) return { n, cover, storm, base: CLOUD_BASE, top: CLOUD_BASE + 1200 + 2800 * cover + 6000 * storm };
   if (coast) [cover, storm] = breezed(cover, storm, lat, shore, seaBreeze(lat, lon, unixSeconds), cell);
   const here = Math.max(0, broad(lat, lon));
+  if (height) [cover, storm] = valleyed(cover, storm, lat, Math.max(0, height(lat, lon)) - here, valleyWind(lat, lon, unixSeconds), cell);
   const base = CLOUD_BASE + here; // the base rides the broad land; peaks poke up into it
   const moist = sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[0] + 0.19, qz / WEATHER_KM[0] + 0.53);
   // The mountains, in a wind blowing toward the east (+1) or the west (-1).

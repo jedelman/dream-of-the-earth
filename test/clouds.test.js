@@ -280,3 +280,49 @@ test("monsoon winds: in the wet season the wind swings round to the west, and th
   assert.doesNotMatch(seasonLine(seasonAt(19, jan, INLAND, 75)), /west/);
   assert.doesNotMatch(seasonLine({ kind: "wet", toward: "north", west: false }), /west/);
 });
+
+test("valley winds: afternoon cumulus caps the ridges and peaks, the valleys stay clear, the summits clear at night", async () => {
+  const { valleyWind, valleyCover, valleyed, valleyLine, VALLEY_RISE } = await import("../web/js/weather.js");
+  // At 0° longitude local solar time is UTC. A mid-latitude range in July.
+  const at = (h, lat = 46, month = 6, lon = 0) => valleyWind(lat, lon, Date.UTC(2026, month, 15, h) / 1000 - (lon / 15) * 3600);
+  assert.equal(at(7).day, 0, "nothing climbs before the slopes warm");
+  assert.ok(at(15).day > 0.95 && at(15).grow > 0.95, "the afternoon: the air climbs and the caps have built");
+  assert.ok(at(12).grow < at(14).grow, "the caps build through the afternoon");
+  assert.ok(at(23).day === 0 && at(23).night > 0.9 && at(3).night > 0.9, "at night the air drains down");
+  assert.ok(at(15, 60, 11).day < 0.05, "faint in a high-latitude winter");
+  assert.ok(at(15, -33, 11).day > 0.95, "strong in a southern summer (the Andes in December)");
+  assert.ok(Math.abs(at(15, 46, 6, 90).day - at(15).day) < 1e-9, "by local solar time, wherever you are");
+  // The cover across a range at 3 pm: a cap on the ridge, clear valleys, flat land untouched.
+  const v = at(15), c = (rise) => { const k = valleyCover(rise, v); return 0.3 * k.mul + k.add; };
+  assert.ok(c(VALLEY_RISE[1]) > 0.8, `a summit's cap: ${c(VALLEY_RISE[1])}`);
+  assert.ok(c(-600) < 0.2, `a valley, sinking: ${c(-600)}`);
+  assert.equal(c(0), 0.3, "flat land, high or low, untouched");
+  assert.ok(c(VALLEY_RISE[0] - 1) < 0.31, "a low hill hardly");
+  // Every rise: more cap the higher it stands above its surroundings.
+  let last = -1;
+  for (let r = -1000; r <= 1500; r += 50) { const x = c(r); assert.ok(x >= last - 1e-9, `rise ${r}`); last = x; }
+  // At night the summits are clearer than the plains, and nothing is added.
+  const n = at(2), kn = valleyCover(1000, n);
+  assert.ok(kn.add === 0 && kn.mul < 0.7);
+  // Storms: in warm air a well-capped summit can grow one; in the far north it doesn't.
+  const [cw, sw] = valleyed(0.5, 0, 35, 1000, v, 1), [, sn] = valleyed(0.5, 0, 62, 1000, at(15, 62), 1);
+  assert.ok(cw > 0.8 && sw > 0.2 && sn < 0.02, JSON.stringify({ cw, sw, sn }));
+  assert.deepEqual(valleyed(0.4, 0.1, 35, 0, at(3), 1), [0.4, 0.1], "flat land at night, untouched");
+  assert.notEqual(valleyLine(0), valleyLine(1));
+});
+
+test("valley winds in weatherAt: capped ridges, clear valleys, on a summer afternoon; nothing without the land's height", async () => {
+  const { weatherAt } = await import("../web/js/weather.js");
+  // A range of ridges every 0.1° of longitude rising 900 m over a broad 1500 m, at 46° N, no coast.
+  const broad = () => 1500, height = (lat, lon) => 1500 + 900 * Math.cos(2 * Math.PI * lon / 0.1);
+  const mean = (lon, h) => {
+    let s = 0, n = 0;
+    for (let d = 1; d <= 30; d++) for (let lat = 45.5; lat <= 46.5; lat += 0.1) { s += weatherAt(lat, lon, Date.UTC(2026, 6, d, h) / 1000, broad, null, height).cover; n++; }
+    return s / n;
+  };
+  const ridge = mean(0, 15), valley = mean(0.05, 15), plain = (() => { let s = 0, n = 0; for (let d = 1; d <= 30; d++) for (let lat = 45.5; lat <= 46.5; lat += 0.1) { s += weatherAt(lat, 0, Date.UTC(2026, 6, d, 15) / 1000, broad).cover; n++; } return s / n; })();
+  assert.ok(ridge > plain + 0.3 && valley < plain, JSON.stringify({ ridge, valley, plain }));
+  assert.ok(mean(0, 3) < plain, "the summits clear at night");
+  const t = Date.UTC(2026, 6, 1, 15) / 1000;
+  assert.equal(weatherAt(46, 0, t, broad).cover, weatherAt(46, 0, t, broad, null, null).cover);
+});
