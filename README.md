@@ -28,7 +28,7 @@ curved Earth, with sólstafir (shafts of sunlight through the gaps) and cloud sh
 rides real-ish prevailing winds on the real clock and feels the land: clouds bank up on windward slopes and
 rain shadows stretch downwind of mountains (and in a monsoon's wet season the wind swings round to the west, so the rain changes sides), and on some days smooth lenticular clouds stand still in the waves over
 and behind a range. On sunny afternoons a line of cumulus forms a little inland of every coast and creeps inland
-as the day goes on, with the coastal sea clear; at night a fainter line sits just offshore. Among mountains on a summer afternoon the air climbs the slopes and every summit wears a cap of cumulus (storms, in warm air), with the valleys between clear; at night the summits clear. Over the tropical
+as the day goes on, with the coastal sea clear; at night a fainter line sits just offshore. Among mountains on a summer afternoon the air climbs the slopes and every summit wears a cap of cumulus (storms, in warm air), with the valleys between clear; at night the summits clear. Big lakes breathe breezes too: on a summer afternoon the sky over the water clears and cumulus builds inland from the shore. Over the tropical
 continents the rains follow the sun: a wet season of overcast and storms in summer, a clear dry season in winter
 (India, the Sahel, northern Australia), and the log tells you which you've arrived in. Everyone shares the same sky.
 

@@ -2151,7 +2151,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        near Beira at 15:00 on 12-05 (`?born=land&lat=-19.75&lon=34.85&alt=400&heading=300`): the line inland, with a
        storm cell. Screenshots: `docs/shots/2026-12-05-sea-breezes/`. Headless cost: 12 against 12 fps (desktop,
        detail pinned at 25%).
-     - **Still not modelled:** valley and mountain winds, lake breezes (lakes read as land), and the breeze
+     - **Still not modelled:** valley and mountain winds (since 12-13), lake breezes (since 12-14), and the breeze
        bending or being held back by the prevailing wind. Monsoons came 12-06 (below).
    - **Monsoons (built 12-06, overnight):** from the same "not modelled" list, and from the sky shader's "storms are only
      in the tropics and the mid-latitude storm tracks, not monsoons". The rains follow the sun.
@@ -2186,7 +2186,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        over India and barely past 18° in the Sahel); the marine rain belt doesn't move (the real one sits a few degrees
        north all year); the prevailing wind didn't reverse (it does since 12-07, below); the land's colours don't change with the season (a
        dry-season savanna is as green as a wet one).
-     - **Still not modelled:** valley and mountain winds, lake breezes.
+     - **Still not modelled:** valley and mountain winds, lake breezes (both built since: 12-13 and 12-14).
    - **Monsoon winds (built 12-07, overnight):** from the monsoons' own "not true to life" list: "the prevailing wind
      doesn't reverse, so the orographic rain still falls on the trade-wind side (the Western Ghats' wet side should be
      the west in summer)".
@@ -2256,6 +2256,40 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        caps don't drift up-valley with a real valley wind, they just sit over the high ground; real afternoon storms
        depend on the day's moisture, which this only partly reads (through the cover already there). Nothing stored
        or sent; no new data, records, lexicons or scopes.
+   - **Lake breezes (built 12-14, overnight):** the last of the "Next" list's "monsoon winds reversing, lake breezes,
+     valley winds", and the sea breezes' own "Still not modelled: … lake breezes (lakes read as land)".
+     - **What it does:** a big lake breathes a breeze the way the sea does. On a summer afternoon the land warms faster
+       than the water, so cool air flows in off the lake: the sky over the water clears, and a line of cumulus creeps
+       inland from its shore through the afternoon (storms on it, in warm air). At night the land cools first and a
+       fainter line sits out over the water. Lake Victoria in its wet season is the clearest case: the lake opens
+       under a clear sky in the afternoon while cloud piles up over the land round it.
+     - **How:** the sky's terrain texture had a spare byte (alpha was always 255). It now holds a second shore
+       distance, counting every Natural Earth lake of `LAKE_BREEZE_KM2` (100 km²) or more as water (`makeOrography`'s
+       `lakeAt`, from `inland.bigLakeAt`). The breezes, in the shader and in `weatherAt` (its new `lakeShore`), read
+       that one. The monsoon still reads the sea's shore, because a lake doesn't move the rains (Lake Malawi keeps
+       its wet season). Lakes come from the water tiles already loaded (to ±120 km), so the texture's outer ring
+       sees only the sea, as before.
+     - **The words:** by a big lake's shore on a summer afternoon (within 25 km, inside the breeze's front, with the
+       lake nearer than the sea by 2 km or more), the log says, once a day per ~220 km: "A lake breeze is blowing in
+       off Lake Victoria: the sky over the water has cleared, and a line of cumulus is creeping inland." (or a
+       second wording). Out on the water at night (2–25 km from its shore): "A night breeze is coming off the land and
+       out across Lake Victoria, where the water still holds the day's warmth." The lake's name is Natural Earth's own,
+       as written ("Lake Erie", "Storsjön", "Lough Neagh"). `lakeBreezeHere`, `lakeBreezeLine` in `weather.js`;
+       `__dream.lakeBreeze` shows `{ kind, shore, coast, day, night }`.
+     - **Tested** in `test/clouds.test.js`: a 40 km lake in a plain shows in the breezes' shore and not the sea's;
+       with no lakes the two are the same; in `weatherAt`, a July afternoon at 43° N is clearer over the lake and
+       cloudier along the front inland than without it; the monsoon wind is unchanged; when the log speaks and when
+       it doesn't (a sea coast's breeze isn't called a lake's).
+     - **Seen (headless, desktop and Pixel 7, no page errors):** Lake Victoria's north shore
+       (`?seed=7&born=land&lat=0.42&lon=33.0&alt=7000&heading=200`) at 15:00 local on 14 December, against `main` at
+       the same instant: the lake and its shore open under clear sky with cumulus over the land beyond, where `main`
+       is wet-season overcast from end to end. The afternoon line fires there; out on the lake 14 km off the shore at
+       02:30 the night line does, and in its middle (over 64 km from any shore) nothing. `docs/shots/2026-12-14-lake-breezes/`.
+     - **Not true to life:** the same breeze as the sea's, at the same strength and reach (real lake breezes are
+       weaker, reach less far inland, and are strongest in early summer when the water is coldest); no night storms
+       over the lake (Lake Victoria's are famous: the land breezes from every shore meet over the water); lakes
+       narrower than a few 3.75 km texels barely register. Nothing stored or sent; no new data, records, lexicons or
+       scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,

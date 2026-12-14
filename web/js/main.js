@@ -1,7 +1,7 @@
 // Dream of the Earth, single-player: a low-poly piece of the real Earth near a
 // ley node, its real sun, the golden highways you can ride, and one creature.
 import * as THREE from "three";
-import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE } from "./weather.js";
+import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, lakeBreezeHere, lakeBreezeLine } from "./weather.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
 import { sunPosition, sunDirection } from "./sun.js";
@@ -436,7 +436,23 @@ function discoverPlaces() {
   if (added) keepAtlas();
   knowBasin(ll);
   wade();
-  if (!state.ride) { seasonHere(ll); valleyHere(ll); }
+  if (!state.ride) { seasonHere(ll); valleyHere(ll); lakeBreezeNear(ll); }
+}
+// Lake breezes (12-14): a big lake breathes a breeze as the sea does. The sky shows it; on a summer afternoon by its shore
+// (or a night out on it), the log names it, once a day (or night) for each stretch of country (~220 km).
+let lakeBreezeSaid = "";
+function lakeBreezeNear(ll) {
+  if (state.realm || !world) return;
+  const now = realNow(), b = seaBreeze(ll.lat, ll.lon, now);
+  const shore = skyPass.shoreAt(state.pos.x, state.pos.z), coast = skyPass.coastAt(state.pos.x, state.pos.z), kind = lakeBreezeHere(shore, coast, b);
+  window.__dream.lakeBreeze = { kind, shore, coast, day: b.day, night: b.night };
+  if (!kind) return;
+  const day = Math.floor((now + (ll.lon / 15) * 3600 + (kind === "night" ? 43200 : 0)) / 86400);
+  const key = `${kind}:${day}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+  if (key === lakeBreezeSaid) return;
+  lakeBreezeSaid = key;
+  const lake = world.inland.nearestBigLake(state.pos.x, state.pos.z);
+  logLine(lakeBreezeLine(kind, lake?.name, Math.round(ll.lat * 7 + ll.lon * 3)), "sky");
 }
 // Valley winds (12-13): on a summer afternoon among mountains the air climbs the slopes and every summit wears a cap of
 // cumulus. The sky shows it; on the first such afternoon in a stretch of country (~220 km), the log names it, once a day.
@@ -866,7 +882,7 @@ function swapWorld(next, place) {
   }
   world = next;
   scene.add(world.group);
-  skyPass.setWorld(world.terrain); // the land the clouds ride over
+  skyPass.setWorld(world.terrain, world.inland.bigLakeAt); // the land the clouds ride over, and the lakes big enough to breathe a breeze
 }
 /** A new world round (lat, lon); onReady(world) when it's built, onFail() if it can't be (only for the newest regrow). */
 function regrow(lat, lon, onReady, onFail = null) {
