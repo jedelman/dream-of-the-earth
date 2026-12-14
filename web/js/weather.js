@@ -153,6 +153,32 @@ export function valleyLine(i = 0) {
   ][Math.abs(i) % 2];
 }
 
+/**
+ * Whether a big lake's breeze is blowing where you are: "day" (a summer afternoon on its shore or out over it, the lake
+ * air flowing inland), "night" (out over the water, the land breeze blowing off the shore), or null. shore: km to the
+ * nearest shore of the sea or a big lake; coast: km to the sea's alone (land +); b: seaBreeze(). Only where the lake is
+ * the nearer water by a clear margin, so a sea coast's breeze isn't called a lake's.
+ */
+export function lakeBreezeHere(shore, coast, b) {
+  if (!(shore < coast - 2) || shore <= -BREEZE_FAR) return null;
+  if (b.day > 0.6 && shore > -25 && shore < Math.min(25, b.front)) return "day";
+  if (b.night > 0.35 && shore < -2 && shore > -25) return "night";
+  return null;
+}
+/** What the log says of a lake breeze (name: the lake's own, as "Lake Erie" or "Storsjön", if it has one; i: a seed, for the wording). */
+export function lakeBreezeLine(kind, name, i = 0) {
+  const lake = name || "the lake";
+  if (kind === "night")
+    return [
+      `The shores have cooled faster than the water tonight, and a land breeze is blowing out over ${lake}.`,
+      `A night breeze is coming off the land and out across ${lake}, where the water still holds the day's warmth.`,
+    ][Math.abs(i) % 2];
+  return [
+    `A lake breeze is blowing in off ${lake}: the sky over the water has cleared, and a line of cumulus is creeping inland.`,
+    `The land has warmed faster than ${lake} today, and cool air is flowing in off the water. Clouds are building along its edge, inland.`,
+  ][Math.abs(i) % 2];
+}
+
 // Monsoons: the rains follow the sun. The belt of rising, raining air sits under the high sun,
 // about five weeks behind it (the land and sea take that long to warm), and over the continents
 // it swings far from the equator: in a hemisphere's summer the rains reach to 24° over land (the
@@ -226,9 +252,10 @@ export function breezed(cover, storm, lat, coast, b, cell = 1) {
  * with `broad`, the lenticulars: lens (strength 0..1) and crest (m), and west (0..1, the monsoon wind).
  * broad(lat, lon), if given, is the broad (~15 km smoothed) land height there in metres;
  * coast(lat, lon), if given too, the signed distance to the shore in km (land +, sea -), for the breezes and the monsoon;
- * height(lat, lon), if given too, the land's own height there in metres (unblurred), for the valley winds.
+ * height(lat, lon), if given too, the land's own height there in metres (unblurred), for the valley winds;
+ * lakeShore(lat, lon), if given too, the signed distance to the nearest shore of the sea or a big lake, for the breezes alone.
  */
-export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null, height = null) {
+export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null, height = null, lakeShore = null) {
   const [qx, qz] = airKm(lat, lon, unixSeconds);
   const f = weatherField();
   const n = 0.65 * sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[0], qz / WEATHER_KM[0]) + 0.35 * sampleWrap2(f, WEATHER_SIZE, qx / WEATHER_KM[1] + 0.37, qz / WEATHER_KM[1] + 0.37);
@@ -240,7 +267,7 @@ export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null, hei
   const cell = smoothstep(0.45, 0.75, sampleWrap2(f, WEATHER_SIZE, qx / 37 + 0.71, qz / 37 + 0.71));
   let storm = (smoothstep(0.7, 0.88, n) * tropic * 0.9 + smoothstep(0.8, 0.95, n) * (1 - tropic) * 0.5) * cell;
   if (!broad) return { n, cover, storm, base: CLOUD_BASE, top: CLOUD_BASE + 1200 + 2800 * cover + 6000 * storm };
-  if (coast) [cover, storm] = breezed(cover, storm, lat, shore, seaBreeze(lat, lon, unixSeconds), cell);
+  if (coast) [cover, storm] = breezed(cover, storm, lat, lakeShore ? lakeShore(lat, lon) : shore, seaBreeze(lat, lon, unixSeconds), cell);
   const here = Math.max(0, broad(lat, lon));
   if (height) [cover, storm] = valleyed(cover, storm, lat, Math.max(0, height(lat, lon)) - here, valleyWind(lat, lon, unixSeconds), cell);
   const base = CLOUD_BASE + here; // the base rides the broad land; peaks poke up into it
@@ -263,15 +290,30 @@ export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null, hei
   return { n, cover: o.cover, storm: o.storm, base, top: base + 1200 + 2800 * o.cover + 6000 * o.storm, lens: o.lens, crest: o.crest, west: m };
 }
 
+// Lake breezes (12-14, overnight; the docs' "Next": "monsoon winds reversing, lake breezes, valley winds"). A big lake
+// does to the land round it what the sea does: on a summer afternoon the land warms faster than the water, so cool air
+// flows in off the lake, the air over it sinks and clears, and a line of cumulus creeps inland where the lake air meets
+// the land's; at night the land cools first and a land breeze blows out over the water. (The Great Lakes' shores are
+// clear on summer afternoons while cumulus builds inland; Lake Victoria's nights are stormy over the water.) So the
+// breezes read a second shore distance, which counts lakes of LAKE_BREEZE_KM2 or more as water; the monsoon still reads
+// the sea's (a lake doesn't move the rains).
+export const LAKE_BREEZE_KM2 = 100;
 /**
  * The terrain the sky shader reads: size² texels over a square `span` metres wide
  * from (x0, z0) in a world frame, four bytes each: height and broad (blurred ~15 km)
- * height, in 30 m steps; the signed distance to the shore (land +, sea -) in half-km
- * steps around 128 (so ±BREEZE_FAR km); and 255. Returns { data, min, max } (broad heights, metres).
+ * height, in 30 m steps; the signed distance to the sea's shore (land +, sea -) in half-km
+ * steps around 128 (so ±BREEZE_FAR km); and the same to the nearest shore of the sea or a big lake
+ * (lakeAt(x, z): whether a lake that breathes a breeze covers that point; with none, the sea's).
+ * Returns { data, min, max } (broad heights, metres).
  */
-export function makeOrography(heightAt, x0, z0, span, size = 128) {
+export function makeOrography(heightAt, x0, z0, span, size = 128, lakeAt = null) {
   const h = new Float32Array(size * size), cell = span / (size - 1);
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) h[j * size + i] = Math.max(0, heightAt(x0 + i * cell, z0 + j * cell));
+  let wet = null; // the heights with the big lakes sunk to the sea's, for the breezes' shore
+  if (lakeAt)
+    for (let j = 0; j < size; j++)
+      for (let i = 0; i < size; i++)
+        if (h[j * size + i] > 0 && lakeAt(x0 + i * cell, z0 + j * cell)) (wet ??= Float32Array.from(h))[j * size + i] = 0;
   const R = Math.max(1, Math.round(7500 / cell)); // blur radius: ±7.5 km
   const tmp = new Float32Array(size * size), broadH = new Float32Array(size * size);
   const blur = (src, dst, dx, dy) => {
@@ -287,14 +329,14 @@ export function makeOrography(heightAt, x0, z0, span, size = 128) {
   };
   blur(h, tmp, 1, 0);
   blur(tmp, broadH, 0, 1);
-  const coast = coastKm(h, size, cell / 1000);
+  const coast = coastKm(h, size, cell / 1000), shore = wet ? coastKm(wet, size, cell / 1000) : coast;
   const data = new Uint8Array(size * size * 4);
   let min = Infinity, max = 0;
   for (let k = 0; k < size * size; k++) {
     data[k * 4] = Math.min(255, Math.round(h[k] / 30));
     data[k * 4 + 1] = Math.min(255, Math.round(broadH[k] / 30));
     data[k * 4 + 2] = Math.max(0, Math.min(255, Math.round(128 + 2 * coast[k])));
-    data[k * 4 + 3] = 255;
+    data[k * 4 + 3] = Math.max(0, Math.min(255, Math.round(128 + 2 * shore[k])));
     min = Math.min(min, broadH[k]); max = Math.max(max, broadH[k]);
   }
   return { data, min, max };

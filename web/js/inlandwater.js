@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { CURVE_GLSL, curveUniform } from "./curvature.js";
 import { lakeTideShare } from "./tides.js";
+import { LAKE_BREEZE_KM2 } from "./weather.js";
 import { NEAR_M, FAR_M, BIG_RANK, waterTilesNear, parseWaterTile, riverWidth, flowSign, flowSpeed, bearingOf, densify, ribbon, lakeLevel, lakePolygons, subdivide, distToLine, inRing, signedArea } from "./inland.js";
 
 let listed = null, listing = null;
@@ -191,7 +192,7 @@ export function buildInland(frame, terrain) {
         for (const t3 of parts) for (const p of t3) { m.idx.push(m.pos.length / 3); m.pos.push(p[0], level, p[1]); m.uv.push(0, 0.5); m.flow.push(0, share); }
         add(m);
         const xs2 = outer.map((p) => p[0]), zs2 = outer.map((p) => p[1]);
-        lakes.push({ name: l.name, reservoir: l.kind === 1, level, share, outer, holes, box: { minX: Math.min(...xs2), maxX: Math.max(...xs2), minZ: Math.min(...zs2), maxZ: Math.max(...zs2) } });
+        lakes.push({ name: l.name, reservoir: l.kind === 1, level, share, area: Math.abs(signedArea(outer)) / 1e6, outer, holes, box: { minX: Math.min(...xs2), maxX: Math.max(...xs2), minZ: Math.min(...zs2), maxZ: Math.max(...zs2) } });
       }
     }
   }
@@ -286,5 +287,18 @@ export function buildInland(frame, terrain) {
     const at = (p) => edge(p, -1) + (edge(p, 1) - edge(p, -1)) * f;
     return { name: s.r.name, rank: s.r.rank, width: s.r.width, top: at(a) + (at(b) - at(a)) * u + 1.2, cx, cz, nx, nz, across, flow: s.r.flows ? { x: ux, z: uz } : null };
   }
-  return { group, wadingAt, wet, nearWet, lakeAt, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
+  // Lake breezes (12-14): the lakes big enough to breathe one (weather.js), for the sky's shore, and the nearest of them by
+  // its shore, to name in the log.
+  const big = lakes.filter((l) => l.area >= LAKE_BREEZE_KM2);
+  const bigLakeAt = (x, z) => big.some((l) => x >= l.box.minX && x <= l.box.maxX && z >= l.box.minZ && z <= l.box.maxZ && inRing(x, z, l.outer) && !l.holes.some((h) => inRing(x, z, h)));
+  function nearestBigLake(x, z, within = 40000) {
+    let best = null, d = within;
+    for (const l of big) {
+      if (x < l.box.minX - d || x > l.box.maxX + d || z < l.box.minZ - d || z > l.box.maxZ + d) continue;
+      const e = distToLine(x, z, [...l.outer, l.outer[0]]);
+      if (e < d) { d = e; best = l; }
+    }
+    return best;
+  }
+  return { group, wadingAt, wet, nearWet, lakeAt, bigLakeAt: big.length ? bigLakeAt : null, nearestBigLake, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
 }

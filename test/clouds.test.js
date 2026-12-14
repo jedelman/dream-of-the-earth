@@ -326,3 +326,42 @@ test("valley winds in weatherAt: capped ridges, clear valleys, on a summer after
   const t = Date.UTC(2026, 6, 1, 15) / 1000;
   assert.equal(weatherAt(46, 0, t, broad).cover, weatherAt(46, 0, t, broad, null, null).cover);
 });
+
+test("lake breezes: a big lake is a shore to the breezes, and the monsoon still reads the sea's", async () => {
+  const { makeOrography, weatherAt, lakeBreezeHere, lakeBreezeLine, seaBreeze, BREEZE_FAR } = await import("../web/js/weather.js");
+  // All land at 300 m, with a lake 40 km across in the middle; 128 cells of ~1.9 km.
+  const span = 240000, size = 128, lake = (x, z) => Math.hypot(x, z) < 20000;
+  const o = makeOrography(() => 300, -span / 2, -span / 2, span, size, lake);
+  const at = (x, ch) => { const i = Math.round(((x + span / 2) / span) * (size - 1)), j = Math.round((span / 2 / span) * (size - 1)); return (o.data[(j * size + i) * 4 + ch] - 128) / 2; };
+  assert.ok(at(0, 2) >= BREEZE_FAR - 0.5, "the sea's shore: no sea, all far (255 holds 63.5 km)");
+  assert.ok(at(0, 3) < -15 && at(0, 3) > -22, `the lake's middle is ~20 km out: ${at(0, 3)}`);
+  assert.ok(Math.abs(at(30000, 3) - 10) < 3, `10 km inland from its shore: ${at(30000, 3)}`);
+  // Without lakes, the breezes' shore is the sea's.
+  const plain = makeOrography(() => 300, -span / 2, -span / 2, span, size);
+  for (let k = 0; k < size * size; k++) assert.equal(plain.data[k * 4 + 3], plain.data[k * 4 + 2]);
+  // In weatherAt: a summer afternoon at 43° N (the Great Lakes' latitude), a shore at 0° longitude, lake to the west.
+  const KM = 111.32 * Math.cos((43 * Math.PI) / 180), flat = () => 180, inland = () => BREEZE_FAR, shore = (lat, lon) => lon * KM;
+  const mean = (km, lakeShore) => {
+    let s = 0, n = 0;
+    for (let d = 1; d <= 30; d++) for (let lat = 42.5; lat <= 43.5; lat += 0.1) { s += weatherAt(lat, km / KM, Date.UTC(2026, 6, d, 15) / 1000, flat, inland, null, lakeShore).cover; n++; }
+    return s / n;
+  };
+  const b = seaBreeze(43, 0, Date.UTC(2026, 6, 1, 15) / 1000);
+  assert.ok(mean(-15, shore) < mean(-15, null) - 0.05, "the air over the lake clears");
+  assert.ok(mean(b.front, shore) > mean(b.front, null) + 0.15, "a line of cumulus inland");
+  // The monsoon: the lake doesn't change the season (it reads the sea's coast).
+  const t = Date.UTC(2026, 7, 10, 12) / 1000;
+  assert.equal(weatherAt(-12, 34.5, t, flat, inland, null, () => -20).west, weatherAt(-12, 34.5, t, flat, inland).west);
+  // When the log names it: only where the lake is the nearer water.
+  const day = seaBreeze(43, 0, Date.UTC(2026, 6, 1, 15) / 1000), night = seaBreeze(43, 0, Date.UTC(2026, 6, 1, 2) / 1000);
+  assert.equal(lakeBreezeHere(3, BREEZE_FAR, day), "day");
+  assert.equal(lakeBreezeHere(-10, 30, day), "day");
+  assert.equal(lakeBreezeHere(3, 3, day), null, "a sea coast's breeze isn't a lake's");
+  assert.equal(lakeBreezeHere(60, BREEZE_FAR, day), null, "too far inland");
+  assert.equal(lakeBreezeHere(-10, BREEZE_FAR, night), "night");
+  assert.equal(lakeBreezeHere(5, BREEZE_FAR, night), null, "on land at night: nothing to say");
+  assert.equal(lakeBreezeHere(-BREEZE_FAR, BREEZE_FAR, day), null);
+  assert.match(lakeBreezeLine("day", "Lake Erie", 0), /off Lake Erie:/);
+  assert.match(lakeBreezeLine("night", "", 1), /across the lake/);
+  assert.notEqual(lakeBreezeLine("day", "Storsjön", 0), lakeBreezeLine("day", "Storsjön", 1));
+});

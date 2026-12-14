@@ -99,6 +99,13 @@ const fragmentShader = /* glsl */ `
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -${BREEZE_FAR.toFixed(1)};
     return (texture(tOro, uv).b * 255.0 - 128.0) * 0.5;
   }
+  // The same to the nearest shore of the sea or a big lake (the breezes read this one; lakes breathe them too).
+  float shoreAt(vec2 xz) {
+    if (uOro.w < 0.5) return -${BREEZE_FAR.toFixed(1)};
+    vec2 uv = (xz - uOro.xy) / uOro.z;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -${BREEZE_FAR.toFixed(1)};
+    return (texture(tOro, uv).a * 255.0 - 128.0) * 0.5;
+  }
   // The mountains in a wind blowing toward the east (w = 1) or the west (-1): windward slopes cloud up
   // and rain, lee sides dry out; standing waves over and downwind of a range on moist days.
   // Returns (cover, storm, the ridge top upwind, how strong the lenticulars are).
@@ -132,16 +139,18 @@ const fragmentShader = /* glsl */ `
     if (storm > 0.0) storm *= smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r); // storms come in cells ~10 km across
     // Sea breezes (as weather.js): an afternoon line of cumulus creeping inland from the shore,
     // clear sea air behind it and over the coastal sea; a weaker land-breeze line offshore at night.
-    if (coast > -${BREEZE_FAR.toFixed(1)}) {
+    // Big lakes breathe them too (12-14): "shore" is the nearest shore of either (the monsoon keeps the sea's "coast").
+    float shore = shoreAt(xz);
+    if (shore > -${BREEZE_FAR.toFixed(1)}) {
       float hour = mod(uUtcH + (uLon0 + xz.x / uKx) / 15.0, 24.0);
       float season = smoothstep(0.35, 0.85, cos(radians(lat - uDecl)));
       float day = season * smoothstep(9.5, 13.0, hour) * (1.0 - smoothstep(17.5, 20.0, hour));
       float night = 0.6 * season * (hour < 12.0 ? 1.0 - smoothstep(6.0, 9.0, hour) : smoothstep(21.0, 24.0, hour));
       float front = 3.0 + 37.0 * smoothstep(10.0, 18.0, hour);
-      float dl = (coast - front) / 7.0, doff = (coast + 12.0) / 6.0;
-      float line = coast > 0.0 ? day * exp(-dl * dl) : 0.0;
-      float off = coast < 0.0 ? night * exp(-doff * doff) : 0.0;
-      float mul = 1.0 - (coast > 0.0 ? 0.55 * day * (1.0 - smoothstep(front - 9.0, front - 3.0, coast)) : 0.5 * day * (1.0 - smoothstep(25.0, 45.0, -coast)));
+      float dl = (shore - front) / 7.0, doff = (shore + 12.0) / 6.0;
+      float line = shore > 0.0 ? day * exp(-dl * dl) : 0.0;
+      float off = shore < 0.0 ? night * exp(-doff * doff) : 0.0;
+      float mul = 1.0 - (shore > 0.0 ? 0.55 * day * (1.0 - smoothstep(front - 9.0, front - 3.0, shore)) : 0.5 * day * (1.0 - smoothstep(25.0, 45.0, -shore)));
       cover = min(1.0, cover * mul + 0.5 * line + 0.3 * off);
       float cellv = line > 0.01 ? smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r) : 0.0;
       storm = min(1.0, storm * mul + 0.6 * line * smoothstep(0.55, 0.9, cover) * (1.0 - smoothstep(28.0, 40.0, abs(lat))) * cellv);
@@ -599,6 +608,13 @@ export function buildSkyShader() {
       if (i < 0 || j < 0 || i >= shore.size || j >= shore.size) return -BREEZE_FAR;
       return (shore.data[(j * shore.size + i) * 4 + 2] - 128) / 2;
     },
+    /** The signed distance to the nearest shore of the sea or a big lake at a world point (km, land +), as the breezes read it. */
+    shoreAt(x, z) {
+      if (!shore) return -BREEZE_FAR;
+      const i = Math.round(((x - shore.x0) / shore.span) * (shore.size - 1)), j = Math.round(((z - shore.z0) / shore.span) * (shore.size - 1));
+      if (i < 0 || j < 0 || i >= shore.size || j >= shore.size) return -BREEZE_FAR;
+      return (shore.data[(j * shore.size + i) * 4 + 3] - 128) / 2;
+    },
     /** The land at a world point from the sky's terrain texture: { height, broad } in metres (null outside it), for the valley winds. */
     reliefAt(x, z) {
       if (!shore) return null;
@@ -607,10 +623,10 @@ export function buildSkyShader() {
       const k = (j * shore.size + i) * 4;
       return { height: shore.data[k] * 30, broad: shore.data[k + 1] * 30 };
     },
-    /** A new world: give the sky the land around it (±240 km), for orographic clouds and their bases, and its shores for the breezes. */
-    setWorld(terrain) {
+    /** A new world: give the sky the land around it (±240 km), for orographic clouds and their bases, and its shores for the breezes (lakeAt: where a big lake lies, which breathes them too). */
+    setWorld(terrain, lakeAt = null) {
       const SPAN = 480000, SIZE = 128, x0 = -SPAN / 2, z0 = -SPAN / 2;
-      const o = makeOrography(terrain.heightAt, x0, z0, SPAN, SIZE);
+      const o = makeOrography(terrain.heightAt, x0, z0, SPAN, SIZE, lakeAt);
       const tex = new THREE.DataTexture(o.data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
       tex.minFilter = tex.magFilter = THREE.LinearFilter;
       tex.unpackAlignment = 1;
