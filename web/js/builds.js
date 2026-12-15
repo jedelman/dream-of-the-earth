@@ -12,6 +12,12 @@
 // renewing one starts another moon; a move stands while any fresh ratification covers it, so a building stands as
 // long as anyone tends any part of it, and the top floors fall before the foundations.
 //
+// A site is shown only to mutuals, unless its maker stakes it for everyone (Jason, 12-15: "allow buildings to be shared
+// to publicly"). Then the site entry says so, and so does every record built on it (`public`, the buildings page's
+// address, which the backlink index lists them under): each maker chooses it with their own record. A public site is
+// open: anyone who may see it may build on it, and the buildings page shows it to anyone. Its entries count only while a
+// record in their maker's own repo vouches for them (vouchedChain), so nobody can put words in a stranger's mouth.
+//
 // Records from other people are untrusted: every field is checked against hard caps (no text, no geometry, only
 // pattern names from a fixed list, ids, integers). Pure, so Node can test it.
 import { placeOf } from "./places.js";
@@ -19,6 +25,8 @@ import { WORLD_URL, fadeOf, MOON_S } from "./artifacts.js";
 
 export const MOVE = "org.jason-edelman.dream.move";
 export const RATIFY = "org.jason-edelman.dream.ratify";
+/** The public buildings page: every record on a public site points here, so the backlink index can list them. */
+export const PUBLIC_URL = "https://dream-of-the-earth.jason-edelman.org/buildings";
 export { MOON_S };
 
 /** street-smarts' 39 pattern operators, in its registry's order (plan.test.mjs checks this against the wasm). */
@@ -69,9 +77,9 @@ function hash(s) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-/** What a move is, as a string: its uri and everything that decides what it builds. */
+/** What a move is, as a string: its uri and everything that decides what it builds (and, for a site, who sees it). */
 const content = (e) => e.op === SITE
-  ? `${e.uri}|site|${e.seed}|${e.latE6}|${e.lonE6}|${e.side}`
+  ? `${e.uri}|site|${e.seed}|${e.latE6}|${e.lonE6}|${e.side}${e.public ? "|public" : ""}`
   : `${e.uri}|${e.op}|${e.target}|${e.seed}`;
 
 /**
@@ -93,15 +101,24 @@ function parseEntry(x, isRoot) {
   if (isRoot) {
     if (x.op !== SITE) return null;
     if (!int(x.latE6, -85e6, 85e6) || !int(x.lonE6, -180e6, 180e6) || !int(x.side, SIDE_MIN, SIDE_MAX)) return null;
-    return { uri: x.uri, did: at.did, op: SITE, seed: x.seed, latE6: x.latE6, lonE6: x.lonE6, side: x.side };
+    if (x.public !== undefined && x.public !== PUBLIC_URL) return null;
+    const e = { uri: x.uri, did: at.did, op: SITE, seed: x.seed, latE6: x.latE6, lonE6: x.lonE6, side: x.side };
+    if (x.public) e.public = true;
+    return e;
   }
   if (!OP_SET.has(x.op) || typeof x.target !== "string" || !TARGET_RE.test(x.target)) return null;
   return { uri: x.uri, did: at.did, op: x.op, target: x.target, seed: x.seed };
 }
 /** What a record carries of an entry (the did is in its uri). */
 export const entryOf = (e) => e.op === SITE
-  ? { uri: e.uri, op: SITE, seed: e.seed, latE6: e.latE6, lonE6: e.lonE6, side: e.side }
+  ? { uri: e.uri, op: SITE, seed: e.seed, latE6: e.latE6, lonE6: e.lonE6, side: e.side, ...(e.public ? { public: PUBLIC_URL } : {}) }
   : { uri: e.uri, op: e.op, target: e.target, seed: e.seed };
+/** Whether a chain's site is staked for everyone. */
+export const isPublic = (chain) => !!chain?.[0]?.public;
+/** What a record on this chain's site carries to say so: `public`, or nothing. */
+const publicOf = (chain) => (isPublic(chain) ? { public: PUBLIC_URL } : {});
+/** A record says it's public exactly when its site is. */
+const honest = (value, chain) => (value.public === undefined ? !isPublic(chain) : value.public === PUBLIC_URL && isPublic(chain));
 
 function parseChain(chain) {
   if (!Array.isArray(chain) || chain.length > CHAIN_MAX) return null;
@@ -128,14 +145,15 @@ function sinceOf(value, nowS) {
 
 /**
  * A site's first move: staking it. lat/lon in degrees, side in metres. Plans stay north-up (no heading), because the
- * sun patterns (Sunny Place, Wings of Light) depend on true north.
+ * sun patterns (Sunny Place, Wings of Light) depend on true north. `everyone`: staked for everyone, not just mutuals.
  */
-export function makeSite({ lat, lon, side = SIDE_DEFAULT, seed, now = new Date() }) {
+export function makeSite({ lat, lon, side = SIDE_DEFAULT, seed, everyone = false, now = new Date() }) {
   const latE6 = Math.round(lat * 1e6), lonE6 = Math.round(lon * 1e6);
   return {
     $type: MOVE, world: WORLD_URL, place: placeOf(latE6 / 1e6, lonE6 / 1e6).url,
     op: SITE, seed: seed >>> 0, latE6, lonE6,
     side: Math.min(SIDE_MAX, Math.max(SIDE_MIN, Math.round(side))),
+    ...(everyone ? { public: PUBLIC_URL } : {}),
     createdAt: now.toISOString(),
   };
 }
@@ -145,7 +163,7 @@ export function makeMove({ chain, op, target = "*", seed, now = new Date() }) {
   if (!chain.length || chain.length >= CHAIN_MAX) throw new Error("a move needs a site under it, and room in the chain");
   if (!OP_SET.has(op) || !TARGET_RE.test(target)) throw new Error(`not a pattern: ${op} @ ${target}`);
   return {
-    $type: MOVE, world: WORLD_URL, place: placeOfSite(chain[0]), site: chain[0].uri,
+    $type: MOVE, world: WORLD_URL, place: placeOfSite(chain[0]), site: chain[0].uri, ...publicOf(chain),
     op, target, seed: seed >>> 0, chain: chain.map(entryOf), createdAt: now.toISOString(),
   };
 }
@@ -153,7 +171,7 @@ export function makeMove({ chain, op, target = "*", seed, now = new Date() }) {
 /** A ratification of the last entry of `chain` (and so of everything under it that the ratifier didn't make). */
 export function makeRatify({ chain, now = new Date() }) {
   return {
-    $type: RATIFY, world: WORLD_URL, place: placeOfSite(chain[0]), site: chain[0].uri,
+    $type: RATIFY, world: WORLD_URL, place: placeOfSite(chain[0]), site: chain[0].uri, ...publicOf(chain),
     chain: chain.map(entryOf), createdAt: now.toISOString(),
   };
 }
@@ -189,6 +207,7 @@ export function parseMove(value, uri, nowS = Date.now() / 1000) {
     chain = [...below, self];
   }
   if (value.place !== placeOfSite(chain[0])) return null; // it must be indexed where its site stands
+  if (!honest(value, chain)) return null;
   return { chain, since };
 }
 
@@ -202,13 +221,15 @@ export function parseRatify(value, nowS = Date.now() / 1000) {
   const chain = parseChain(value.chain);
   if (!chain || chain.length === 0 || value.site !== chain[0].uri) return null;
   if (value.place !== placeOfSite(chain[0])) return null;
+  if (!honest(value, chain)) return null;
   return { chain, since };
 }
 
 // ---- What stands ----
 
 /**
- * What stands at each site, from records the viewer may see (already filtered to their mutuals and themselves).
+ * What stands at each site, from records the viewer may see (already filtered: mutuals' and their own, and on a public
+ * site anyone's the viewer may see, vouched for).
  * moves: [{ uri, chain, since }] (parsed move records); ratifies: [{ did, chain, since }] (parsed ratifications).
  *
  * Returns [{ root, built, sketches }] per site:
@@ -280,6 +301,24 @@ export function whatStands({ moves = [], ratifies = [], nowS = Date.now() / 1000
 /** A chain up to (not including) the first move by someone in `hidden`: what of it the viewer may see. */
 export function cutChain(chain, hidden) {
   const i = chain.findIndex((e) => hidden.has(e.did));
+  return i < 0 ? chain : chain.slice(0, i);
+}
+
+/**
+ * What a record read from `did`'s own repo vouches for: every entry in its chain that `did` made. Add them to `into`
+ * (a Set of entry contents). A record's last entry is its own move; the others are moves of theirs it builds on.
+ */
+export function vouch(did, chain, into = new Set()) {
+  for (const e of chain) if (e.did === did) into.add(content(e));
+  return into;
+}
+/**
+ * A chain up to (not including) the first entry that no record in its maker's own repo vouches for (`vouched`, from
+ * vouch()). On a public site this is what counts: a stranger's record can't make up a move and say someone else made
+ * it, and a maker who takes back every record of a move takes it, and what was built on it, out of the building.
+ */
+export function vouchedChain(chain, vouched) {
+  const i = chain.findIndex((e) => !vouched.has(content(e)));
   return i < 0 ? chain : chain.slice(0, i);
 }
 

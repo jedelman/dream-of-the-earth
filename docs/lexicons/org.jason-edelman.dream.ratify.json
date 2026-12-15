@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "org.jason-edelman.dream.ratify",
-  "description": "Affirming a sketch in a Dream of the Earth building: every move in the chain that the ratifier didn't make stands while this record is fresh (a lunar month, renewable). Nobody ratifies their own moves. Kept in the ratifier's repo; found by the backlink index through its place, only from mutuals. Where two sketches compete, the one ratified first stands.",
+  "description": "Affirming a sketch in a Dream of the Earth building: every move in the chain that the ratifier didn't make stands while this record is fresh (a lunar month, renewable). Nobody ratifies their own moves. Kept in the ratifier's repo; found by the backlink index through its place: only from mutuals, unless its site is public (then from anyone, and listed on the public buildings page). Where two sketches compete, the one ratified first stands.",
   "defs": {
     "main": {
       "type": "record",
@@ -29,6 +29,12 @@
             "type": "string",
             "format": "at-uri",
             "description": "The site's record (the chain's root)."
+          },
+          "public": {
+            "type": "string",
+            "format": "uri",
+            "const": "https://dream-of-the-earth.jason-edelman.org/buildings",
+            "description": "Present exactly when the site is public (staked for everyone): the public buildings page's address, which the backlink index lists the record under. A record's maker chooses it by building there."
           },
           "chain": {
             "type": "array",

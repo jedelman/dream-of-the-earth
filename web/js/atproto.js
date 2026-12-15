@@ -7,7 +7,7 @@
 import { placesAround } from "./places.js";
 import { NSID, WORLD_URL, parseArtifact, fadeOf } from "./artifacts.js";
 import { INTENT_NSID, INTENT_RKEY, parseIntent, allowed, passes } from "./intents.js";
-import { MOVE, RATIFY, PER_MAKER as PER_BUILDER, parseMove, parseRatify, cutChain } from "./builds.js";
+import { MOVE, RATIFY, PUBLIC_URL, PER_MAKER as PER_BUILDER, parseMove, parseRatify, cutChain, isPublic, vouch, vouchedChain } from "./builds.js";
 import { PIGEON_NSID, parsePigeon } from "./pigeons.js";
 
 export const CONSTELLATION = "https://constellation.microcosm.blue";
@@ -94,12 +94,13 @@ export async function visibleAmong(viewer, dids) {
   return new Set(dids.filter((d) => d === viewer || allowed(rels.get(`${viewer} ${d}`)?.rel, profiles.get(d)?.p, muted.has(d))));
 }
 /**
- * Which of these DIDs the viewer may not see a move from, inside a mutual's building: blocked either way, gone from
- * Bluesky, hidden by its moderation, or muted. (The viewer is never among them.) Unknown answers count as hidden.
+ * Which of these DIDs the viewer may not see a move from, inside a mutual's building or on a public site: blocked either
+ * way, gone from Bluesky, hidden by its moderation, or muted. (The viewer is never among them.) Unknown answers count as
+ * hidden. With no viewer (the buildings page, or not signed in), there are no blocks or mutes to ask about.
  */
 export async function hiddenAmong(viewer, dids) {
   const others = [...new Set(dids)].filter((d) => d !== viewer);
-  const ask = others.filter((d) => !fresh(rels.get(`${viewer} ${d}`)));
+  const ask = viewer ? others.filter((d) => !fresh(rels.get(`${viewer} ${d}`))) : [];
   for (let k = 0; k < ask.length; k += 30) {
     const chunk = ask.slice(k, k + 30), q = new URLSearchParams({ actor: viewer });
     for (const d of chunk) q.append("others", d);
@@ -108,7 +109,7 @@ export async function hiddenAmong(viewer, dids) {
     for (const d of chunk) rels.set(`${viewer} ${d}`, { rel: got.get(d) || null, at: Date.now() / 1000 });
   }
   await loadProfiles(others);
-  return new Set(others.filter((d) => !passes(rels.get(`${viewer} ${d}`)?.rel, profiles.get(d)?.p, muted.has(d))));
+  return new Set(others.filter((d) => !passes(viewer ? rels.get(`${viewer} ${d}`)?.rel : null, profiles.get(d)?.p, viewer ? muted.has(d) : false)));
 }
 /** Whether an account labels itself a bot (Bluesky's "bot" self-label), from the profiles already read. */
 export const isBot = (did) => !!profiles.get(did)?.p?.labels?.some((l) => l && l.val === "bot");
@@ -215,35 +216,91 @@ export async function pigeonsFor({ viewer, nowS = Date.now() / 1000 }) {
   return out;
 }
 
+const STRANGER_RECORDS = 240; // building records read from people beyond the viewer's mutuals, per look
+const ANCESTOR_READS = 48; // moves read on their own, to check what a public building carries
+
 /**
- * The building moves and ratifications around a point that the viewer may see: { moves: [{ uri, chain, since }],
- * ratifies: [{ did, uri, chain, since }], names: Map(did -> handle) }. Records come only from mutuals (and the viewer); a
- * chain inside one stops before the first move by someone the viewer may not see (hiddenAmong). Unchecked or faded
- * records are left out; places that fail to answer are skipped.
+ * Building records from the index, read, checked and filtered for the viewer (null for nobody in particular).
+ * mv, rt: Map(did -> Set(rkey)) of moves and ratifications. All of a mutual's (or the viewer's own) records count;
+ * anyone else's only on a public site, and only if the viewer may see them (hiddenAmong). A chain stops before the first
+ * move by someone the viewer may not see; on a public site, also before the first move its maker's own repo doesn't
+ * vouch for (vouchedChain), reading that move's record directly when the index didn't list it.
  */
-export async function discoverBuilds({ viewer, lat, lon, radiusM = 3000, nowS = Date.now() / 1000 }) {
-  if (!DID_RE.test(viewer)) return { moves: [], ratifies: [], names: new Map() };
-  const cells = placesAround(lat, lon, radiusM);
-  const [mv, rt] = await Promise.all([MOVE, RATIFY].map(async (nsid) =>
-    group((await pool(cells, 6, (c) => linksTo(c.url, "place", 2, nsid))).flatMap((x) => x || []))));
-  const ok = await visibleAmong(viewer, [...new Set([...mv.keys(), ...rt.keys()])]);
+async function readBuilds({ viewer, mv, rt, nowS }) {
+  const makers = [...new Set([...mv.keys(), ...rt.keys()])];
+  const friends = viewer ? await visibleAmong(viewer, makers) : new Set();
+  const hidden = await hiddenAmong(viewer, makers.filter((d) => !friends.has(d)));
+  let strangers = STRANGER_RECORDS;
   const read = async (byMaker, nsid) => {
     const wanted = [];
-    for (const [did, rkeys] of byMaker) if (ok.has(did)) for (const rkey of [...rkeys].sort().reverse().slice(0, PER_BUILDER)) wanted.push({ did, rkey });
+    for (const [did, rkeys] of byMaker) {
+      if (hidden.has(did)) continue;
+      let take = [...rkeys].sort().reverse().slice(0, PER_BUILDER);
+      if (!friends.has(did)) { take = take.slice(0, Math.max(0, strangers)); strangers -= take.length; }
+      for (const rkey of take) wanted.push({ did, rkey });
+    }
     const values = await pool(wanted, 6, (w) => getRecord(w.did, w.rkey, nsid));
     return wanted.map((w, k) => ({ ...w, value: values[k] }));
   };
   const [moveRecs, ratifyRecs] = await Promise.all([read(mv, MOVE), read(rt, RATIFY)]);
-  const moves = [], ratifies = [];
-  for (const r of moveRecs) { const uri = `at://${r.did}/${MOVE}/${r.rkey}`, m = parseMove(r.value, uri, nowS); if (m && m.chain.at(-1).did === r.did) moves.push({ uri, ...m }); }
-  for (const r of ratifyRecs) { const m = parseRatify(r.value, nowS); if (m) ratifies.push({ did: r.did, uri: `at://${r.did}/${RATIFY}/${r.rkey}`, ...m }); }
-  const inside = new Set([...moves, ...ratifies].flatMap((m) => m.chain.map((e) => e.did)));
-  const hidden = await hiddenAmong(viewer, [...inside].filter((d) => !ok.has(d)));
-  const cut = (m) => ({ ...m, chain: cutChain(m.chain, hidden) });
-  const names = await handlesOf([...ok]);
-  return {
-    moves: moves.map(cut).filter((m) => m.chain.length).map((m) => ({ ...m, uri: m.chain.at(-1).uri })),
-    ratifies: ratifies.map(cut).filter((m) => m.chain.length),
-    names,
-  };
+  const vouched = new Set();
+  let moves = [], ratifies = [];
+  for (const r of moveRecs) {
+    const uri = `at://${r.did}/${MOVE}/${r.rkey}`, m = parseMove(r.value, uri, nowS);
+    if (!m || m.chain.at(-1).did !== r.did) continue;
+    vouch(r.did, m.chain, vouched);
+    if (friends.has(r.did) || isPublic(m.chain)) moves.push({ uri, ...m });
+  }
+  for (const r of ratifyRecs) {
+    const m = parseRatify(r.value, nowS);
+    if (!m) continue;
+    vouch(r.did, m.chain, vouched);
+    if (friends.has(r.did) || isPublic(m.chain)) ratifies.push({ did: r.did, uri: `at://${r.did}/${RATIFY}/${r.rkey}`, ...m });
+  }
+  // On a public site, a move the index didn't list is read from its maker's repo before it counts.
+  const unread = new Map();
+  for (const m of [...moves, ...ratifies]) {
+    if (!isPublic(m.chain)) continue;
+    for (const e of m.chain) {
+      const unvouched = vouchedChain([e], vouched).length === 0;
+      if (unvouched && !hidden.has(e.did) && !unread.has(e.uri) && unread.size < ANCESTOR_READS) unread.set(e.uri, e);
+    }
+  }
+  await pool([...unread.values()], 6, async (e) => {
+    const rkey = e.uri.split("/").pop(), m = parseMove(await getRecord(e.did, rkey, MOVE), e.uri, nowS);
+    if (m && m.chain.at(-1).did === e.did) vouch(e.did, m.chain, vouched);
+  });
+  const inside = [...new Set([...moves, ...ratifies].flatMap((m) => m.chain.map((e) => e.did)))];
+  for (const d of await hiddenAmong(viewer, inside.filter((d) => !friends.has(d) && !hidden.has(d)))) hidden.add(d);
+  const cut = (m) => ({ ...m, chain: cutChain(isPublic(m.chain) ? vouchedChain(m.chain, vouched) : m.chain, hidden) });
+  moves = moves.map(cut).filter((m) => m.chain.length).map((m) => ({ ...m, uri: m.chain.at(-1).uri }));
+  ratifies = ratifies.map(cut).filter((m) => m.chain.length);
+  // Names: mutuals', and everyone's on a public site (building there is choosing to be seen there).
+  const named = new Set(friends);
+  for (const m of [...moves, ...ratifies]) if (isPublic(m.chain)) for (const e of m.chain) named.add(e.did);
+  for (const r of ratifies) if (isPublic(r.chain)) named.add(r.did);
+  return { moves, ratifies, names: await handlesOf([...named]) };
+}
+
+/**
+ * The building moves and ratifications around a point that the viewer may see: { moves: [{ uri, chain, since }],
+ * ratifies: [{ did, uri, chain, since }], names: Map(did -> handle) }. Mutuals' records (and the viewer's), and anyone's
+ * on a public site; with no viewer, only public sites. See readBuilds. Unchecked or faded records are left out; places
+ * that fail to answer are skipped.
+ */
+export async function discoverBuilds({ viewer = null, lat, lon, radiusM = 3000, nowS = Date.now() / 1000 }) {
+  const who = DID_RE.test(viewer ?? "") ? viewer : null;
+  const cells = placesAround(lat, lon, radiusM);
+  const [mv, rt] = await Promise.all([MOVE, RATIFY].map(async (nsid) =>
+    group((await pool(cells, 6, (c) => linksTo(c.url, "place", 2, nsid))).flatMap((x) => x || []))));
+  return readBuilds({ viewer: who, mv, rt, nowS });
+}
+
+/**
+ * Every public building in the dream, for the buildings page: the same shape as discoverBuilds, for nobody in
+ * particular (no blocks or mutes; Bluesky's moderation still applies). Found through the records' `public` link.
+ */
+export async function discoverPublicBuilds({ nowS = Date.now() / 1000, pages = 5 } = {}) {
+  const [mv, rt] = await Promise.all([MOVE, RATIFY].map(async (nsid) => group(await linksTo(PUBLIC_URL, "public", pages, nsid))));
+  return readBuilds({ viewer: null, mv, rt, nowS });
 }

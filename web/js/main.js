@@ -3628,7 +3628,7 @@ function frame() {
   if (people.viewer && simT - everywhereAt > 180) refreshEverywhere();
   cairns.update(t, realNow());
   if (world && buildingsWorld !== world) { buildingsWorld = world; buildings.place(world); builder.redraw(); }
-  if (people.viewer && world && !rebuilding && !state.realm) { const q = hereForBuilding(); if (q && builder.due(q, realNow())) builder.refresh(); }
+  if (world && !rebuilding && !state.realm) { const q = hereForBuilding(); if (q && builder.due(q, realNow())) builder.refresh(); } // signed out: public sites
   buildings.update(t);
   if (world && (clearedFor.v !== buildings.version || clearedFor.w !== world)) { world.plants.setClearings(buildings.clearings()); clearedFor.v = buildings.version; clearedFor.w = world; }
   if (world && !state.ride) flock.update(t, dt, realNow(), world, camera, canvas);

@@ -2,6 +2,8 @@
 // Constellation, plc.directory, a PDS and Bluesky's AppView, and a stub sign-in (account-stub.js) whose writes stay in
 // the page. Walks the loop: arrive, open the sheet, ratify, propose, then stake a site a kilometre north. Screenshots
 // go to $OUT (default: this folder; they're gitignored). Usage: node scripts/try-builds/run.mjs [lat lon zoom]
+// PUBLIC=1: the site is public and nobody in it is the viewer's mutual, and the new site is staked for everyone.
+// SIGNEDOUT=1: nobody is signed in (only the arrival and the sheet).
 // Needs Playwright with its Chromium, and map tiles from AWS (through the session proxy, in a cloud sandbox).
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 import { createRequire } from "node:module";
@@ -16,7 +18,8 @@ const srv = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(res);
 }).listen(8766);
 const [lat, lon] = [Number(process.argv[2] || 36.8705), Number(process.argv[3] || -76.2995)];
-const { recs, place } = makeRecords({ lat, lon });
+const PUB = !!process.env.PUBLIC, OUTSIDE = !!process.env.SIGNEDOUT;
+const { recs, place } = makeRecords({ lat, lon, everyone: PUB });
 console.log("records", recs.length, place);
 const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test" };
 const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
@@ -37,7 +40,7 @@ await ctx.route("https://pds.example.test/**", (r) => {
 });
 await ctx.route("https://public.api.bsky.app/**", (r) => {
   const u = new URL(r.request().url()), m = u.pathname.split("/").pop();
-  if (m === "app.bsky.graph.getRelationships") return json(r, { actor: JASON, relationships: u.searchParams.getAll("others").map((d) => ({ did: d, following: `at://${JASON}/app.bsky.graph.follow/x`, followedBy: `at://${d}/app.bsky.graph.follow/y` })) });
+  if (m === "app.bsky.graph.getRelationships") return json(r, { actor: JASON, relationships: u.searchParams.getAll("others").map((d) => (PUB ? { did: d } : { did: d, following: `at://${JASON}/app.bsky.graph.follow/x`, followedBy: `at://${d}/app.bsky.graph.follow/y` })) });
   if (m === "app.bsky.actor.getProfiles") return json(r, { profiles: u.searchParams.getAll("actors").map((d) => ({ did: d, handle: HANDLES[d] || "someone.test", labels: [] })) });
   if (m === "com.atproto.identity.resolveHandle") return json(r, { did: JASON });
   return json(r, {});
@@ -45,7 +48,7 @@ await ctx.route("https://public.api.bsky.app/**", (r) => {
 const p = await ctx.newPage();
 const errs = []; p.on("pageerror", (e) => errs.push(String(e))); p.on("console", (m) => { if (m.type() === "error" || /builds:/.test(m.text())) errs.push(m.text()); });
 const shot = async (name) => { await p.screenshot({ path: `${OUT}/${name}.png` }); console.log("shot", name); };
-await p.goto(`http://localhost:8766/?lat=${lat}&lon=${lon}&seed=11&heading=200&zoom=${process.argv[4] || 120}`);
+await p.goto(`http://localhost:8766/?lat=${lat}&lon=${lon}&seed=11&heading=200&zoom=${process.argv[4] || 120}${OUTSIDE ? "&signedout" : ""}`);
 await p.waitForTimeout(25000);
 await shot("1-arrive");
 console.log("asked", asked, "hud:", (await p.locator("#act").textContent().catch(() => "")).slice(0, 80));
@@ -53,6 +56,7 @@ await p.keyboard.press("e"); await p.waitForTimeout(2500);
 await p.evaluate(() => { const el = document.getElementById("sheet"); el.scrollTop = 0; });
 await shot("2-sheet");
 console.log("sheet:", (await p.locator("#sheet").innerText().catch(() => "")).slice(0, 900));
+if (OUTSIDE) { console.log("errors:", errs.slice(0, 10)); await b.close(); srv.close(); process.exit(0); }
 const ratify = p.locator("#sheet button", { hasText: "Ratify" }).first();
 if (await ratify.count()) { await ratify.click(); await p.waitForTimeout(3000); await shot("3-ratified"); console.log("after ratify:", (await p.locator("#sheet").innerText()).slice(0, 500)); }
 const prop = p.locator("#sheet button", { hasText: "Propose the next pattern" });
@@ -70,11 +74,12 @@ await p.waitForTimeout(20000);
 if (process.env.PHONE) { await p.locator("#menubtn").click(); await p.waitForTimeout(500); } // on a phone the buttons fold under ☰
 await p.locator("#me").click(); await p.waitForTimeout(800);
 await p.locator("#sheet button", { hasText: "Build here" }).click(); await p.waitForTimeout(4000);
+if (PUB) { await p.locator("#sheet button", { hasText: "Everyone" }).click(); await p.waitForTimeout(300); }
 await shot("6-stake-sheet");
 console.log("stake sheet:", (await p.locator("#sheet").innerText()).slice(0, 500));
 await p.locator("#sheet button", { hasText: "Stake it" }).click(); await p.waitForTimeout(4000);
 await shot("7-staked");
 console.log("after stake:", (await p.locator("#sheet").innerText()).slice(0, 400));
-console.log("writes:", JSON.stringify(await p.evaluate(() => window.__writes.map((w) => ({ c: w.collection, op: w.record.op, n: w.record.chain?.length })))), "removed:", await p.evaluate(() => window.__removed));
+console.log("writes:", JSON.stringify(await p.evaluate(() => window.__writes.map((w) => ({ c: w.collection, op: w.record.op, n: w.record.chain?.length, public: w.record.public })))), "removed:", await p.evaluate(() => window.__removed));
 console.log("errors:", errs.slice(0, 10));
 await b.close(); srv.close();

@@ -1845,8 +1845,8 @@ maker affirms it. That's your research-watch rule, "only trust independent agree
 - **Sketches** are fresh moves above what stands. A run of moves shows as one sketch (the longest), carrying the others.
   The newest sketch is drawn by default as a lavender glow over what stands, only where it would add or change
   something; the sheet can show another, or only what stands.
-- **Whose moves we show**: records come only from mutuals (and you), by the same rule as everything else
-  (`allowed()`). A chain inside a mutual's record can hold moves by people you don't follow; those show, without a
+- **Whose moves we show**: on a mutuals site, records come only from mutuals (and you), by the same rule as everything
+  else (`allowed()`); on a public site, from anyone you may see (below). A chain inside a mutual's record can hold moves by people you don't follow; those show, without a
   name, unless you block them, they block you, Bluesky hides them or you've muted them (`passes()`, `hiddenAmong()`):
   then the building shows up to the move before theirs (`cutChain`).
 - **Finding them**: Constellation backlinks on each record's `place` (the site's cell), for both collections, within
@@ -1862,6 +1862,32 @@ maker affirms it. That's your research-watch rule, "only trust independent agree
   keep), and "Tend what stands". Staking: four sizes, refused on water or next to another site.
 - **Scale**: Alexander's human dimensions, in the world's real metres; a creature is about 5 m long. Jason hasn't said
   who lives here yet (open below).
+- **Public buildings (12-15).** Jason, the same day: "let's (a) allow buildings to be shared to publicly and (b) create
+  a page (html/js) of public buildings."
+  - **Who sees it is chosen when a site is staked**: "Mutuals" (the default) or "Everyone". It's part of the site's
+    entry, so it's in every key above it: a site can't be made public later, and nothing built on a mutuals site is
+    ever shown beyond mutuals. Every record on a public site says so itself (`public`: the buildings page's address,
+    which the backlink index lists them under), so each maker chooses it with their own record; a record that's
+    public on a mutuals site, or quiet on a public one, is refused. The sheets say so before you stake, propose or
+    ratify there.
+  - **A public site is open**: anyone who may see it may build on it and ratify there, in the game and signed out
+    (signed-out players see public sites, with "Sign in to build"). What hides someone still applies: your blocks
+    either way, your mutes, accounts Bluesky no longer serves, and its moderation (`!hide`, `!takedown`,
+    `!suspend`); the building shows up to the move before theirs.
+  - **Attribution over trust.** On a public site an entry counts only while a record in its maker's own repo vouches
+    for it: their move record, or any record of theirs whose chain carries it (`vouch`, `vouchedChain`). A stranger
+    can't make up a move and say someone else made it, and (unlike a mutuals site) a maker who takes back every record
+    of a move takes it, and what was built on it, out of the building. A move the index didn't list is read from its
+    maker's repo directly (at most 48 a look).
+  - **The page**, https://dream-of-the-earth.jason-edelman.org/buildings (`web/buildings.html`, `gallery.js`): every
+    public building, found through backlinks to that address, regrown in the same engine and drawn by the game's own
+    mesher (`siteTriangles`), what stands by default with the newest sketch on a button. Each shows its place, who
+    staked it, every pattern with its maker and ratifiers (linked to Bluesky), sketches, and "Visit it in the game".
+    `#<site key>` opens it at one building; "Share" in the game's sheet sends that link. For nobody in particular:
+    no blocks or mutes to apply, Bluesky's moderation still does. It stores nothing.
+  - Checked with fake records (`scripts/try-builds/gallery.mjs`, and `run.mjs` with `PUBLIC=1`, `SIGNEDOUT=1`) and
+    `test/public-builds.test.js` (a fake network: a forgery, a hidden account, a viewer's blocks). Not yet with real
+    accounts.
 - **Not done yet**: building together live over Jetstream; renewing your own sketches; ratifying part of a sketch;
   a list of sites anywhere (like the cairns list). Whether every browser grows byte-identical plans is
   **(unverified)**: tested in Node and headless Chromium only. One engine oddity, untouched: Four-Story Limit can run

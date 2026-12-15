@@ -209,6 +209,20 @@ export function featureSet(plan) {
   return out;
 }
 
+/**
+ * A site's triangles: what stands, all solid (with its stakes); then the sketch over it, only where it differs, as a
+ * ghost, paler and lavender so it reads as not yet real. site: { root, stands, sketch } (as buildBuildings().set takes);
+ * ground(x, z) in site coordinates. Returns { solid, ghost } (Tris, or null).
+ */
+export function siteTriangles(site, ground) {
+  const opts = { side: site.root.side, south: site.root.latE6 < 0, ground };
+  const solid = site.stands ? planTriangles(site.stands, { ...opts, staked: "standing" }).solid : null;
+  const ghost = site.sketch ? planTriangles(site.sketch, { ...opts, base: site.stands ? featureSet(site.stands) : new Set(), staked: site.stands ? false : "ghost" }).ghost : null;
+  const gc = ghost?.col ?? [];
+  for (let i = 0; i < gc.length; i += 3) { gc[i] = gc[i] * 0.45 + GHOST.r * 0.55; gc[i + 1] = gc[i + 1] * 0.45 + GHOST.g * 0.55; gc[i + 2] = gc[i + 2] * 0.45 + GHOST.b * 0.55; }
+  return { solid, ghost };
+}
+
 export function buildBuildings(scene) {
   const group = new THREE.Group();
   scene.add(group);
@@ -220,14 +234,7 @@ export function buildBuildings(scene) {
 
   function mesh(site, world) {
     const lat = site.root.latE6 / 1e6, lon = site.root.lonE6 / 1e6, sw = world.frame.toLocal(lat, lon);
-    const ground = (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z);
-    const opts = { side: site.root.side, south: lat < 0, ground };
-    // What stands, all solid (with its stakes); then the sketch over it, only where it differs, as a ghost.
-    const solid = site.stands ? planTriangles(site.stands, { ...opts, staked: "standing" }).solid : null;
-    const ghost = site.sketch ? planTriangles(site.sketch, { ...opts, base: site.stands ? featureSet(site.stands) : new Set(), staked: site.stands ? false : "ghost" }).ghost : null;
-    // Ghosts are paler and lavender, so a sketch reads as not yet real.
-    const gc = ghost?.col ?? [];
-    for (let i = 0; i < gc.length; i += 3) { gc[i] = gc[i] * 0.45 + GHOST.r * 0.55; gc[i + 1] = gc[i + 1] * 0.45 + GHOST.g * 0.55; gc[i + 2] = gc[i + 2] * 0.45 + GHOST.b * 0.55; }
+    const { solid, ghost } = siteTriangles(site, (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z));
     const root = new THREE.Group();
     root.position.set(sw.x, 0, sw.z);
     root.userData.site = site.key;
