@@ -2,7 +2,7 @@
 // kind. Where they are comes from critterlife.js (homes by biome, a day on the shared clock); what they do about you
 // is decided here, on this phone only: rush at one and it runs, touch one gently and it answers.
 import * as THREE from "three";
-import { KINDS, critterHomes, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, leadAwayWanted, leadAwayStart, leadAwayStep, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt } from "./critterlife.js";
+import { KINDS, critterHomes, residentHome, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, leadAwayWanted, leadAwayStart, leadAwayStep, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
@@ -147,6 +147,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   group.add(jelly.m, tadpoles.m, froglets.m);
   let ponds = []; // [{ key, frog, sp, site, w (the water's top), clumps, c0, t0, centre, ring, scatterAt, gatherUntil, still }]
   const local = new Map(); // key -> { startle: { t0, from, away } | null, back: { t0, from } | null, calmUntil, touchAt }
+  let residents = []; // buildings' residents, in world metres (set by setResidents)
   let centre = null, all = [], frameT = 0, lastT = null, followKey = null; // followKey: the little bird, bunny, frog or duck following you, if any
   // Where a frog may go (11-28): "water" (a river or a lake), "bank" (dry ground by one), "dry" or "no" (the sea).
   const frogWhere = (x, z) => terrain.heightAt(x, z) <= 0.5 && !terrain.wet?.(x, z) ? "no" : terrain.wet?.(x, z) ? "water" : terrain.nearWet?.(x, z, LEAP_ALONG.bank) ? "bank" : "dry";
@@ -163,6 +164,12 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   function settle(x, z) {
     const ll = frame.toLatLon(x, z);
     all = Object.keys(KINDS).flatMap((k) => critterHomes(k, ll.lat, ll.lon, at));
+    // And the residents of buildings near you (livedin.js): bunnies in their commons, birds in their courtyards.
+    for (const r of residents) {
+      if (Math.hypot(r.x - x, r.z - z) > KINDS[r.kind].radius) continue;
+      const s = at(frame.toLatLon(r.x, r.z));
+      all.push(residentHome({ ...r, h: s?.h ?? Math.max(0, terrain.heightAt(r.x, r.z)) }, s?.biomeId ?? "oceanic"));
+    }
     // In the season, about half the mothers have a brood. Her trail starts as where her day took her these last 20 s
     // (the shared clock, so everyone's line starts the same); from then on it's wherever she goes.
     let di = 0;
@@ -364,6 +371,14 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
 
   return {
     group,
+    /** The residents of buildings (buildings.js residents()): they join the creatures round you from the next look. */
+    setResidents(list) {
+      const key = list.map((r) => r.key).join("|");
+      if (key === residents.key) return;
+      residents = list;
+      residents.key = key;
+      centre = null; // look again
+    },
     /**
      * Each frame. clock: the shared clock (s); sunAltitude in degrees; me: { x, y, z, speed, ground, target (a
      * critter key a trip is heading to, or null) }; canSit(x, z): ground a bird may land on (not water). Returns what

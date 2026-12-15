@@ -92,13 +92,23 @@ export function critterHomes(kind, lat, lon, at) {
   return out;
 }
 
+/**
+ * One of a building's residents (livedin.js residents) as a home like critterHomes' own, looking like its kind does
+ * in its biome. r: { kind, x, z (world), h (ground), seed, range, key, napsAt (t -> bool) }.
+ */
+export function residentHome(r, biomeId) {
+  const K = KINDS[r.kind], g = hash2(Math.floor(r.seed * 1e9), 5);
+  const [name, body, accent] = LOOKS[r.kind](biomeId, unit(g, 3));
+  return { kind: r.kind, x: r.x, z: r.z, h: r.h, seed: r.seed, size: K.size[0] + (K.size[1] - K.size[0]) * unit(g, 17), name, body, accent, key: r.key, range: r.range, napsAt: r.napsAt, resident: true };
+}
+
 // ---- Their day, on the shared clock ----
 const frac = (x) => x - Math.floor(x);
 const smooth = (u) => u * u * (3 - 2 * u);
 /** A spot around home for step k: within range metres, the same on every phone. */
 function spot(c, k) {
   const g = hash2(Math.floor(c.seed * 1e6), k | 0, 97);
-  const a = unit(g) * Math.PI * 2, r = KINDS[c.kind].range * Math.sqrt(unit(g, 16));
+  const a = unit(g) * Math.PI * 2, r = (c.range ?? KINDS[c.kind].range) * Math.sqrt(unit(g, 16)); // a building's resident keeps to its square
   return { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r };
 }
 const PERIOD = { bunny: 6, frog: 9, bird: 7, duck: 11 };
@@ -110,6 +120,8 @@ const MOVE = { bunny: 1.1, frog: 0.7, bird: 1.6, duck: 4 };
  * perch(c): a tree top { x, z, y (above ground) } a bird may fly up into, or null.
  */
 export function idleAt(c, t, perch = null) {
+  // A building's resident napping in its sunny place (livedin.js): curled up where it lives, breathing slowly.
+  if (c.napsAt?.(t)) return { x: c.x, z: c.z, lift: 0, yaw: c.seed * 6.283, squash: 0.62, flap: 0, pitch: 0.12, moving: false, flying: false, napping: true };
   const P = PERIOD[c.kind] * (0.8 + 0.4 * c.seed), phase = c.seed * 97;
   const u = (t + phase) / P, k = Math.floor(u), f = frac(u);
   const move = Math.min(0.45, MOVE[c.kind] / P); // the part of each period spent getting somewhere

@@ -21,12 +21,15 @@ const srv = http.createServer((req, res) => {
 const [lat, lon] = [Number(process.argv[2] || 36.8705), Number(process.argv[3] || -76.2995)];
 const PUB = !!process.env.PUBLIC, OUTSIDE = !!process.env.SIGNEDOUT, WEIRD = !!process.env.WEIRD;
 const site = process.env.SITE ? process.env.SITE.split(",").map(Number) : [lat, lon]; // where the site is, if not where you stand
-const { recs, place } = makeRecords({ lat: site[0], lon: site[1], everyone: PUB, ...(WEIRD ? { mods: ["m_twist", "m_crystal", "m_astral"], upTo: process.env.UPTO === "all" ? "all" : 28 } : {}) });
+const upTo = process.env.UPTO ? (process.env.UPTO === "all" ? "all" : Number(process.env.UPTO)) : WEIRD ? 28 : undefined;
+const { recs, place } = makeRecords({ lat: site[0], lon: site[1], everyone: PUB, ...(WEIRD ? { mods: ["m_twist", "m_crystal", "m_astral"] } : {}), ...(upTo ? { upTo } : {}) });
 console.log("records", recs.length, place);
 const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test" };
 const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
 const b = await chromium.launch({ proxy: { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" }, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const ctx = await b.newContext(process.env.PHONE ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+const ctx0 = await b.newContext(process.env.PHONE ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+const ctx = ctx0;
+if (process.env.AT) await ctx.clock.install({ time: new Date(process.env.AT) }); // the game's clock, from then on
 const asked = { backlinks: 0, records: 0 };
 await ctx.route("https://constellation.microcosm.blue/**", (r) => {
   const q = new URL(r.request().url()).searchParams, [nsid] = (q.get("source") || "").split(":");
@@ -53,6 +56,10 @@ const shot = async (name) => { await p.screenshot({ path: `${OUT}/${name}.png` }
 await p.goto(`http://localhost:8766/?lat=${lat}&lon=${lon}&seed=11&heading=200&zoom=${process.argv[4] || 120}${OUTSIDE ? "&signedout" : ""}`);
 await p.waitForTimeout(25000);
 await shot("1-arrive");
+if (process.env.LIVED) { // Lived in (AT=<an ISO time> to set the game's clock): who lives there, then stop
+  console.log("residents:", JSON.stringify(await p.evaluate(() => window.__dream.residents)));
+  console.log("errors:", errs.slice(0, 10)); await b.close(); srv.close(); process.exit(0);
+}
 console.log("asked", asked, "hud:", (await p.locator("#act").textContent().catch(() => "")).slice(0, 80));
 await p.keyboard.press("e"); await p.waitForTimeout(2500);
 await p.evaluate(() => { const el = document.getElementById("sheet"); el.scrollTop = 0; });
