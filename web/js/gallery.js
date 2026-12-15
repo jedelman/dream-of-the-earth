@@ -4,9 +4,10 @@
 // (buildings.js). Nothing is stored: reload and it's read again. #<site key> opens the page at one building.
 import * as THREE from "three";
 import { discoverPublicBuilds } from "./atproto.js";
-import { whatStands, chainKeys, SITE } from "./builds.js";
+import { whatStands, chainKeys, SITE, isMod } from "./builds.js";
 import { planner, M_PER_DEG } from "./plan.js";
-import { siteTriangles } from "./buildings.js";
+import { siteTriangles, geometryOf, hullObject, turnHull } from "./buildings.js";
+import { hullWords } from "./modulators.js";
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
@@ -22,6 +23,8 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const DAY = 86400;
 
 let found = null, sites = [], P = null, current = null, showSketch = true;
+let heavens = 0, spinning = false; // days from now that the Hulls of the Heavens are turned to; a year a minute when spinning
+const skyTime = () => Date.now() / 1000 + heavens * DAY;
 const touched = new Map(); // site key -> when anyone last made or tended something there (seconds)
 
 // ---- Words ----
@@ -42,26 +45,40 @@ const list = (dids) => dids.flatMap((d, i) => (i ? [", ", who(d)] : [who(d)]));
 const ago = (s) => { const d = Math.floor((Date.now() / 1000 - s) / DAY); return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
 const titleOf = (op) => (op === SITE ? "Staked the site" : P?.info(op)?.title ?? op);
 const kind = (s) => (s.built.length > 1 ? "A building" : s.built.length ? "A building site" : "A staked site");
-const patterns = (s) => Math.max(0, s.built.length - 1);
-const headline = (s) => `${kind(s)}${patterns(s) ? ` · ${patterns(s)} pattern${patterns(s) === 1 ? "" : "s"}` : ""}`;
+const patterns = (s) => s.built.filter((e) => e.op !== SITE && !isMod(e.op)).length;
+const weird = (s) => s.built.filter((e) => isMod(e.op)).length;
+const headline = (s) => `${kind(s)}${patterns(s) ? ` · ${patterns(s)} pattern${patterns(s) === 1 ? "" : "s"}` : ""}${weird(s) ? ` · ${weird(s)} impossible thing${weird(s) === 1 ? "" : "s"}` : ""}`;
 
 // ---- Drawing ----
 const COLORS = { ground: 0x4f6b37, lot: 0x6f6a4e };
 const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
 const ghostMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.42, depthWrite: false, emissive: new THREE.Color(0.16, 0.12, 0.3), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+const crystalMat = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.74, depthWrite: false, shininess: 140, specular: new THREE.Color(1, 1, 1), emissive: new THREE.Color(0.2, 0.13, 0.36) });
+const edgeMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
+const ghostEdgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.8, 0.76, 1), transparent: true, opacity: 0.5, depthWrite: false });
+const SHARED = new Set([solidMat, ghostMat, crystalMat, edgeMat, ghostEdgeMat]);
 
-/** A scene for one site: ground, what stands, and (if asked) the newest sketch as a ghost. Returns { scene, centre, radius }. */
-function sceneFor(s, withSketch) {
+/**
+ * A scene for one site: ground, what stands, and (if asked) the newest sketch as a ghost, with any Hulls of the
+ * Heavens turned to the sky at time t. Returns { scene, centre, radius, hulls }.
+ */
+function sceneFor(s, withSketch, t = skyTime()) {
   const builtKeys = s.built.map((e) => e.key);
-  const stands = s.built.length ? P.grow(s.built, builtKeys).plan : null;
+  const built = s.built.length ? P.grow(s.built, builtKeys) : null;
   const sk = withSketch ? s.sketches[0] : null;
-  const sketch = sk ? P.grow(sk.chain, sk.keys).plan : null;
-  const { solid, ghost } = siteTriangles({ root: s.root, stands, sketch }, () => 0);
+  const over = sk ? P.grow(sk.chain, sk.keys) : null;
+  const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles({ root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null, standsMods: built?.mods ?? [], sketchMods: over?.mods ?? [] }, () => 0);
   const scene = new THREE.Scene(), side = s.root.side;
   scene.add(new THREE.HemisphereLight(0xdcd6ff, 0x4a3b2a, 1.35));
   const sun = new THREE.DirectionalLight(0xfff0d6, 1.6);
   sun.position.set(side * 0.3, side * 1.2, side * (s.root.latE6 < 0 ? -0.8 : 0.8)); // from the equator's side
   sun.target.position.set(side / 2, 0, -side / 2);
+  // Shadows: what shows a floating building is floating.
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -side * 1.3, right: side * 1.3, top: side * 1.3, bottom: -side * 1.3, near: 1, far: side * 5 });
+  sun.shadow.bias = -0.001;
+  sun.shadow.normalBias = side / 120; // flat ribbons a hand above the ground otherwise stripe with their own shadow
   scene.add(sun, sun.target);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(side * 1.15, 48), new THREE.MeshLambertMaterial({ color: COLORS.ground }));
   ground.rotation.x = -Math.PI / 2;
@@ -69,24 +86,43 @@ function sceneFor(s, withSketch) {
   const lot = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshLambertMaterial({ color: COLORS.lot }));
   lot.rotation.x = -Math.PI / 2;
   lot.position.set(side / 2, -0.1, -side / 2);
+  ground.receiveShadow = true;
+  lot.receiveShadow = true;
   scene.add(ground, lot);
   const box = new THREE.Box3(new THREE.Vector3(0, 0, -side), new THREE.Vector3(side, 6, 0));
-  for (const [tris, mat, order] of [[solid, solidMat, 0], [ghost, ghostMat, 4]]) {
-    if (!tris || tris.empty) continue;
-    const m = new THREE.Mesh(tris.geometry(), mat);
+  for (const [tris, mat, order] of [[solid, solidMat, 0], [crystal, crystalMat, 3], [ghost, ghostMat, 4]]) {
+    if (!tris?.pos.length) continue;
+    const m = new THREE.Mesh(geometryOf(tris), mat);
     m.renderOrder = order;
+    m.castShadow = mat !== ghostMat;
+    m.receiveShadow = mat === solidMat;
     scene.add(m);
     box.union(m.geometry.boundingBox ?? (m.geometry.computeBoundingBox(), m.geometry.boundingBox));
   }
+  const hulls = [];
+  for (const [list, mat, lm] of [[astral, crystalMat, edgeMat], [ghostAstral, ghostMat, ghostEdgeMat]]) for (const a of list) {
+    const m = hullObject(a, t, mat, lm);
+    m.castShadow = mat === crystalMat;
+    scene.add(m);
+    hulls.push(m);
+    const r = a.size / 2 + 1;
+    box.union(new THREE.Box3(new THREE.Vector3(a.centre[0] - r, a.centre[1] - r, a.centre[2] - r), new THREE.Vector3(a.centre[0] + r, a.centre[1] + r, a.centre[2] + r)));
+  }
   const c = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
-  return { scene, centre: c, radius };
+  // Look from lower down at a building that floats or hangs, so the air under it shows.
+  const aloft = [...(built?.mods ?? []), ...(over?.mods ?? [])].some((m) => m.op === "m_levitate" || m.op === "m_hang");
+  return { scene, centre: c, radius, hulls, tilt: aloft ? 0.3 : 0.62 };
+}
+/** Turn a scene's Hulls of the Heavens to the sky at time t. */
+function turnHulls(v, t) {
+  for (const m of v.hulls) turnHull(m, t);
 }
 function dispose(scene) {
-  scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== solidMat && o.material !== ghostMat) o.material.dispose(); } });
+  scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { o.geometry.dispose(); if (!SHARED.has(o.material)) o.material.dispose(); } });
 }
 function aim(camera, view, angle) {
   const dist = (view.radius / Math.sin((camera.fov * Math.PI) / 360)) * 0.92;
-  const tilt = 0.62; // radians above the horizon
+  const tilt = view.tilt ?? 0.62; // radians above the horizon
   camera.position.set(view.centre.x + dist * Math.cos(tilt) * Math.sin(angle), view.centre.y + dist * Math.sin(tilt), view.centre.z + dist * Math.cos(tilt) * Math.cos(angle));
   camera.near = Math.max(0.5, dist / 50); camera.far = dist * 6;
   camera.updateProjectionMatrix();
@@ -97,6 +133,8 @@ function aim(camera, view, angle) {
 const canvas = $("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const camera = new THREE.PerspectiveCamera(32, 4 / 3, 1, 4000);
 let view = null, angle = 0.7, dragging = null, last = performance.now();
 function resize() {
@@ -114,6 +152,13 @@ function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000);
   last = t;
   if (view && !dragging && !still && !document.hidden) angle += dt * 0.12;
+  if (view && spinning && !document.hidden) {
+    heavens += (dt * 365) / 60;
+    if (heavens > 365) heavens -= 730;
+    turnHulls(view, skyTime());
+    sayWhen();
+  }
+  if (view && !still) for (const m of view.hulls) m.position.y = m.userData.hull.centre[1] + Math.sin(t / 1000 * 0.6 + (m.userData.hull.seed % 100)) * 0.8;
   if (view) { aim(camera, view, angle); renderer.render(view.scene, camera); }
   requestAnimationFrame(frame);
 }
@@ -123,6 +168,7 @@ requestAnimationFrame(frame);
 let thumbs = null;
 function thumbnail(s) {
   thumbs ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  thumbs.shadowMap.enabled = true;
   thumbs.setPixelRatio(1);
   thumbs.setSize(360, 240, false);
   thumbs.setClearColor(0x1d1538, 1);
@@ -181,6 +227,17 @@ function paint() {
       h("span", { class: "w" }, "sketched by ", who(x.did), what.length > 1 ? ` · on top of ${what.slice(0, -1).join(", ")}` : "", ` · ${ago(x.since)}`));
   }));
   $("msg").textContent = "";
+  // The Hulls of the Heavens: what each is, and a dial to turn the sky that turns them.
+  const hulls = view.hulls.map((m) => m.userData.hull);
+  $("heavens").hidden = !hulls.length;
+  $("hullwords").replaceChildren(...hulls.map((a) => h("span", { class: "hw" }, hullWords(a.seed, skyTime()))));
+  sayWhen();
+}
+function sayWhen() {
+  const d = Math.round(heavens);
+  $("when").value = String(d);
+  $("whenText").textContent = d === 0 ? "The sky now." : `The sky on ${new Date(skyTime() * 1000).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}.`;
+  $("spin").textContent = spinning ? "❚❚ Stop" : "▶ A year in a minute";
 }
 function linkedTitle(op) {
   const src = op === SITE ? null : P.info(op)?.source;
@@ -188,6 +245,18 @@ function linkedTitle(op) {
 }
 
 $("ghost").addEventListener("click", () => { showSketch = !showSketch; paint(); });
+$("when").addEventListener("input", () => {
+  heavens = Number($("when").value);
+  spinning = false;
+  if (view) { turnHulls(view, skyTime()); $("hullwords").replaceChildren(...view.hulls.map((m) => h("span", { class: "hw" }, hullWords(m.userData.hull.seed, skyTime())))); }
+  sayWhen();
+});
+$("spin").addEventListener("click", () => { spinning = !spinning; sayWhen(); });
+$("now").addEventListener("click", () => {
+  heavens = 0; spinning = false;
+  if (view) { turnHulls(view, skyTime()); $("hullwords").replaceChildren(...view.hulls.map((m) => h("span", { class: "hw" }, hullWords(m.userData.hull.seed, skyTime())))); }
+  sayWhen();
+});
 $("copy").addEventListener("click", async () => {
   const url = `${location.origin}${location.pathname}#${current.root.key}`;
   try { await navigator.clipboard.writeText(url); $("msg").textContent = "Link copied."; } catch { $("msg").textContent = url; }

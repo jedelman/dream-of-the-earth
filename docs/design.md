@@ -1888,6 +1888,32 @@ maker affirms it. That's your research-watch rule, "only trust independent agree
   - Checked with fake records (`scripts/try-builds/gallery.mjs`, and `run.mjs` with `PUBLIC=1`, `SIGNEDOUT=1`) and
     `test/public-builds.test.js` (a fake network: a forgery, a hidden account, a viewer's blocks). Not yet with real
     accounts.
+- **Impossible things (12-15).** Jason, asked how to make buildings extra fun: "Getting weird with the patterns using
+  spatial modulators! Doing stuff that's physically impossible! Weird materials like floating crystals! The convex
+  3-hull of astrologically determined N-tope projections!" (He also picked watching a building grow, buildings that
+  are lived in, and barn raising; those come next, in stages.)
+  - **A modulator is a move** (`m_` ops in `builds.js` `MODS`), proposed, ratified, faded and tended like any pattern,
+    but street-smarts never runs it: the plan stays what Alexander's patterns made, and the modulator bends the space
+    it's drawn in (`modulators.js`, pure, tested in Node). Each takes only its seed, so every phone draws the same
+    thing; they apply in the order they were made, each once per building, and always to the whole site.
+  - **The five**: Levitation (each building and tree to its own height; the empty plinth darkens like a shadow);
+    Twist (space wrung about each building's own axis, more with every metre up; tall walls are split so they bend);
+    The Hanging City (buildings mirrored upside down beneath a second ground in the sky); Crystal (walls into glowing,
+    see-through crystal in a soft rainbow, with shards floating over the roofs); and The Hull of the Heavens.
+  - **The Hull of the Heavens** is Jason's convex 3-hull, literally. The move's seed picks a regular polytope of four
+    or five dimensions (5-cell, tesseract, 16-cell, 24-cell, 600-cell, penteract, 5-orthoplex). Each of its planes of
+    rotation is turned by one body's ecliptic longitude right now (six planes in four dimensions: Sun, Moon, Mercury,
+    Venus, Mars, Jupiter; ten in five: all of those and Saturn to Pluto), from the game's own sky clock (`astro.js`).
+    Each turn also gets its own fixed phase from the seed. It is then cast down to three dimensions by perspective,
+    one axis at a time, and wrapped in its convex hull (`hull3`, our own incremental hull, tested for closure, Euler's
+    formula and containment). The polytope's own edges glow inside the crystal. It's the same on every phone at the same moment, and changes
+    as the sky does: slowly in the game (it's recomputed each minute; the Moon moves half a degree an hour), and on
+    the buildings page as fast as you like: "Turn the sky" runs it a year either way, and "A year in a minute" spins
+    it.
+  - **Drawing**: every triangle carries what it belongs to (a building, a tree, a plinth, the ground, the stakes), so
+    a modulator moves each part as a whole. A sketch that adds an impossible thing shows all of itself, bent, as a
+    ghost over what stands; otherwise the ghost shows only what changed, as before. The propose sheet lists them
+    under "Impossible things". The page looks from lower down at a building that floats or hangs.
 - **Not done yet**: building together live over Jetstream; renewing your own sketches; ratifying part of a sketch;
   a list of sites anywhere (like the cairns list). Whether every browser grows byte-identical plans is
   **(unverified)**: tested in Node and headless Chromium only. One engine oddity, untouched: Four-Story Limit can run

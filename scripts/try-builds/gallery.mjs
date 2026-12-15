@@ -15,8 +15,12 @@ const srv = http.createServer((req, res) => {
   if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(res);
 }).listen(8767);
-const EMPTY = !!process.env.EMPTY;
-const recs = EMPTY ? [] : [
+const EMPTY = !!process.env.EMPTY, WEIRD = !!process.env.WEIRD;
+const recs = EMPTY ? [] : WEIRD ? [
+  ...makeRecords({ lat: 36.8705, lon: -76.2995, everyone: true, mods: ["m_twist", "m_crystal", "m_astral"], upTo: "all" }).recs, // twisted crystal under a Hull
+  ...makeRecords({ lat: -33.87, lon: 151.21, side: 180, everyone: true, upTo: 20, mods: ["m_hang"] }).recs, // a sketch of hanging it
+  ...makeRecords({ lat: 35.68, lon: 139.69, everyone: true, upTo: "all", mods: ["m_levitate", "m_astral"] }).recs, // floating, and a Hull
+] : [
   ...makeRecords({ lat: 36.8705, lon: -76.2995, everyone: true }).recs, // Norfolk: built up to step 20, a sketch on top
   ...makeRecords({ lat: -33.87, lon: 151.21, side: 180, everyone: true, upTo: 6, seq: 9 }).recs, // Sydney: a smaller one
   ...makeRecords({ lat: 51.5, lon: -0.12 }).recs, // London: mutuals only, never on the page
@@ -58,6 +62,23 @@ if (!EMPTY) {
   console.log("by link:", await p.locator("#ftitle").innerText(), "|", await p.locator("#fmeta").innerText());
   await shot("2-by-link");
   await p.goto("http://localhost:8767/buildings"); await p.waitForTimeout(5000);
+  if (WEIRD) {
+    await p.locator(".card").first().click(); await p.waitForTimeout(3000);
+    console.log("heavens:", await p.locator("#heavens").isVisible(), await p.locator("#hullwords").innerText());
+    await shot("4-hull-now");
+    await p.locator("#when").fill("120"); await p.waitForTimeout(1500);
+    console.log("when:", await p.locator("#whenText").innerText());
+    await shot("5-hull-later");
+    await p.locator("#spin").click(); await p.waitForTimeout(3000); await shot("6-spinning"); await p.locator("#spin").click();
+    console.log("spun to:", await p.locator("#whenText").innerText());
+    await p.locator("#now").click();
+    for (let k = 0; k < 3; k++) {
+      await p.locator(".card").nth(k).click(); await p.waitForTimeout(2500);
+      console.log(`building ${k}:`, await p.locator("#ftitle").innerText(), "|", await p.locator("#fmeta").innerText());
+      await p.locator(".stage").screenshot({ path: `${OUT}/w-${k}.png` });
+      if (await p.locator("#ghost").isVisible()) { await p.locator("#ghost").click(); await p.waitForTimeout(2000); await p.locator(".stage").screenshot({ path: `${OUT}/w-${k}-sketch.png` }); }
+    }
+  }
   const ghost = p.locator("#ghost");
   if (await ghost.isVisible()) { await ghost.click(); await p.waitForTimeout(1500); await shot("3-only-stands"); }
   await p.goto("http://localhost:8767/buildings#nothere"); await p.waitForTimeout(5000);

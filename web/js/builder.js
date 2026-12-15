@@ -8,6 +8,9 @@ import { MOVE, RATIFY, SITE, SIDE_DEFAULT, PUBLIC_URL, makeSite, makeMove, makeR
 import { planner, freshPlan, M_PER_DEG } from "./plan.js";
 import { discoverBuilds } from "./atproto.js";
 import { MOON_S } from "./artifacts.js";
+import { hullWords } from "./modulators.js";
+
+const hullText = (seed) => hullWords(seed, Date.now() / 1000);
 
 const SIDES = [80, 120, 180, 240];
 const rkeyOf = (uri) => String(uri).split("/").pop();
@@ -66,7 +69,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
       const pv = preview?.site === s.root.key ? preview : null, sk = pv ? null : sketchShown(s);
       const over = pv ? pv.grown : sk ? P.grow(sk.chain, sk.keys) : null;
       sites.push({
-        key: s.root.key, root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null,
+        key: s.root.key, root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null, standsMods: built?.mods ?? [], sketchMods: over?.mods ?? [],
         sig: `${builtKeys.at(-1) ?? ""}|${pv ? `preview:${pv.keys.at(-1)}` : sk?.key ?? ""}`,
       });
     }
@@ -190,7 +193,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
           tendable ? act("Tend what stands", null, async () => { await ratify(chainShownBuilt(s)); hooks.chime(); hooks.say("You tend the building: what others made here stands another moon."); siteSheet(key); }, msg) : null)
         : h("div", { class: "row" }, h("button", { class: "go", onclick: () => hooks.signIn() }, "Sign in to build")),
       msg,
-      h("p", { class: "small" }, `Each move is one of Christopher Alexander's patterns from A Pattern Language, grown by street-smarts. A sketch is a ghost until someone other than its maker ratifies it; then it stands for a moon, and anyone can tend it for another. Where two sketches compete, the first ratified stands. ${open ? "Everyone's moves here are shown, except from people you've blocked or muted, and a move counts only while its maker's own repo holds it." : "Only your mutuals' moves are shown."}`),
+      h("p", { class: "small" }, `Each move is one of Christopher Alexander's patterns from A Pattern Language, grown by street-smarts, or one of the impossible things, which bend the space the building stands in. A sketch is a ghost until someone other than its maker ratifies it; then it stands for a moon, and anyone can tend it for another. Where two sketches compete, the first ratified stands. ${open ? "Everyone's moves here are shown, except from people you've blocked or muted, and a move counts only while its maker's own repo holds it." : "Only your mutuals' moves are shown."}`),
     ]);
   }
   const chainShownBuilt = (s) => s.built.map(({ ratifiedBy, ratifiedAt, key, parent, ...e }) => e);
@@ -201,16 +204,20 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
     const P = await planner(), base = chainShown(s), grown = P.grow(base, chainKeys(base)), used = new Set(base.map((e) => e.op));
     const options = P.options(grown).sort((a, b) => used.has(a.op) - used.has(b.op)); // patterns not yet used here first
     const msg = msgEl();
-    const items = options.map((o) => h("li", {},
+    const item = (o) => h("li", {},
       h("span", { class: "who" }, o.title),
       h("span", { class: "what" }, `${used.has(o.op) ? "Again: " : ""}${o.about}`),
-      h("div", { class: "row" }, h("button", { class: "go", onclick: () => chooseSheet(key, base, o) }, "Try it"))));
+      h("div", { class: "row" }, h("button", { class: "go", onclick: () => chooseSheet(key, base, o) }, "Try it")));
+    const items = options.filter((o) => !o.impossible).map(item), weird = options.filter((o) => o.impossible).map(item);
     preview = null;
     await draw();
     show([
       h("h2", {}, "Propose the next pattern"),
       h("p", { class: "small" }, `On ${sketchShown(s) ? "the sketch you're looking at" : "what stands"}. These are the patterns that would change it.`),
-      options.length ? h("ul", { class: "builds" }, items) : h("p", {}, "No pattern would change this any further."),
+      items.length ? h("ul", { class: "builds" }, items) : h("p", {}, "No pattern would change this any further."),
+      weird.length ? h("h3", {}, "Impossible things") : null,
+      weird.length ? h("p", { class: "small" }, "Not Alexander's: these bend the space the building stands in, and leave its plan as it is.") : null,
+      weird.length ? h("ul", { class: "builds" }, weird) : null,
       h("div", { class: "row" }, h("button", { onclick: () => siteSheet(key) }, "Back")),
       msg,
     ]);
@@ -224,7 +231,8 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
       const chain = [...base, { uri: `at://${me}/${MOVE}/preview`, did: me, op: o.op, target: o.target, seed }];
       const keys = chainKeys(chain), g = P.grow(chain, keys);
       preview = { site: key, chain, keys, grown: g };
-      outcome.textContent = g.steps.at(-1).ok ? "The ghost shows what it would do." : `It wouldn't do anything here: ${g.steps.at(-1).why}`;
+      outcome.textContent = !g.steps.at(-1).ok ? `It wouldn't do anything here: ${g.steps.at(-1).why}`
+        : o.op === "m_astral" ? `The ghost shows what it would do. ${hullText(seed)}` : "The ghost shows what it would do.";
       await draw();
     };
     show([

@@ -4,6 +4,7 @@
 // go to $OUT (default: this folder; they're gitignored). Usage: node scripts/try-builds/run.mjs [lat lon zoom]
 // PUBLIC=1: the site is public and nobody in it is the viewer's mutual, and the new site is staked for everyone.
 // SIGNEDOUT=1: nobody is signed in (only the arrival and the sheet).
+// WEIRD=1: a twist stands, a sketch adds crystal and a Hull of the Heavens, and the player tries Levitation.
 // Needs Playwright with its Chromium, and map tiles from AWS (through the session proxy, in a cloud sandbox).
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 import { createRequire } from "node:module";
@@ -18,8 +19,9 @@ const srv = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(res);
 }).listen(8766);
 const [lat, lon] = [Number(process.argv[2] || 36.8705), Number(process.argv[3] || -76.2995)];
-const PUB = !!process.env.PUBLIC, OUTSIDE = !!process.env.SIGNEDOUT;
-const { recs, place } = makeRecords({ lat, lon, everyone: PUB });
+const PUB = !!process.env.PUBLIC, OUTSIDE = !!process.env.SIGNEDOUT, WEIRD = !!process.env.WEIRD;
+const site = process.env.SITE ? process.env.SITE.split(",").map(Number) : [lat, lon]; // where the site is, if not where you stand
+const { recs, place } = makeRecords({ lat: site[0], lon: site[1], everyone: PUB, ...(WEIRD ? { mods: ["m_twist", "m_crystal", "m_astral"], upTo: process.env.UPTO === "all" ? "all" : 28 } : {}) });
 console.log("records", recs.length, place);
 const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test" };
 const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
@@ -63,7 +65,8 @@ const prop = p.locator("#sheet button", { hasText: "Propose the next pattern" })
 if (await prop.count()) {
   await prop.click(); await p.waitForTimeout(3000);
   console.log("options:", (await p.locator("#sheet").innerText()).slice(0, 700));
-  await p.locator("#sheet button", { hasText: "Try it" }).first().click(); await p.waitForTimeout(3000); await shot("4-preview");
+  const tryIt = WEIRD ? p.locator("#sheet li", { hasText: "Levitation" }).locator("button", { hasText: "Try it" }) : p.locator("#sheet button", { hasText: "Try it" }).first();
+  await tryIt.click(); await p.waitForTimeout(3000); await shot("4-preview");
   console.log("preview:", (await p.locator("#sheet").innerText()).slice(0, 400));
   await p.locator("#sheet button", { hasText: "Propose it" }).click(); await p.waitForTimeout(2500); await shot("5-proposed");
   console.log("after propose:", (await p.locator("#sheet").innerText()).slice(0, 500));
