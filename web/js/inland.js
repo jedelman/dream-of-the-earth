@@ -216,6 +216,18 @@ export function distToLine(x, z, pts) {
   return best;
 }
 
+/**
+ * How a lake's water feels round your feet (12-15, overnight): "warm" in the tropics below the high plateaus (Lake
+ * Victoria, at 1,134 m, is about 25 °C all year), "cool" in a mid-latitude summer, else "cold" (Titicaca at 3,812 m,
+ * any lake in winter or far north). level: the lake's surface in metres; by the noon sun's height, as the breezes.
+ */
+export function lakeWarmth(lat, level, unixSeconds) {
+  const a = Math.abs(lat), h = Math.max(0, level || 0);
+  if (a < 25 && h < 2000) return "warm";
+  const decl = -23.44 * Math.cos((2 * Math.PI * (((unixSeconds / 86400) % 365.2422) + 10)) / 365.2422);
+  const noonSun = Math.cos(((lat - decl) * Math.PI) / 180);
+  return a < 55 && h < 1500 && noonSun > 0.8 ? "cool" : "cold";
+}
 const POINTS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 /**
  * What a player wading in says: "You wade into the Loire. It tugs at your feet on its way west." / "You wade into Lake
@@ -224,8 +236,9 @@ const POINTS = ["north", "north-east", "east", "south-east", "south", "south-wes
 export function wadeLine(w) {
   if (!w) return "";
   if (w.kind === "lake") {
-    const tail = w.reservoir ? "Somewhere down the valley, a dam holds it back." : "Its water is still, and cold round your feet.";
-    if (w.swim) return `You swim out into ${w.name || (w.reservoir ? "a reservoir" : "a lake")}. ${w.reservoir ? "Somewhere down the valley, a dam holds it back." : "It's deep, still and cold, and nobody's waves but yours."}`;
+    const feel = w.warmth === "warm" || w.warmth === "cool" ? w.warmth : "cold";
+    const tail = w.reservoir ? "Somewhere down the valley, a dam holds it back." : `Its water is still, and ${feel} round your feet.`;
+    if (w.swim) return `You swim out into ${w.name || (w.reservoir ? "a reservoir" : "a lake")}. ${w.reservoir ? "Somewhere down the valley, a dam holds it back." : `It's deep, still and ${feel}, and nobody's waves but yours.`}`;
     return `You wade into ${w.name || (w.reservoir ? "a reservoir" : "a lake")}. ${tail}`;
   }
   const way = Number.isFinite(w.toward) ? `on its way ${POINTS[Math.round(w.toward / 45) % 8]}` : "on its way downhill";

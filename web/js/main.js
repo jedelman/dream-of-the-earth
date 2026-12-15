@@ -19,7 +19,7 @@ import { buildStones, CIRCLE_R } from "./stones.js";
 import { buildDoors } from "./doors.js";
 import { buildWaymarks } from "./waymarks.js";
 import { ensureWater, buildInland, updateInland } from "./inlandwater.js";
-import { wadeLine, currentOf, currentLine } from "./inland.js";
+import { wadeLine, lakeWarmth, currentOf, currentLine } from "./inland.js";
 import { ensureQuests, questOf, allQuests, wayKey, springAwake, target as questTarget, clueLine, landing, stretch, densify, songOf, stoneOf, metres as questMetres, bearing as questBearing, compassWords, arrow, kmText } from "./quests.js";
 import { placeOfNode } from "./nodenames.js";
 import { pillarHit, pillarWalk, pillarLine, pillarArriveLine } from "./pillars.js";
@@ -444,14 +444,14 @@ let lakeBreezeSaid = "";
 function lakeBreezeNear(ll) {
   if (state.realm || !world) return;
   const now = realNow(), b = seaBreeze(ll.lat, ll.lon, now);
-  const shore = skyPass.shoreAt(state.pos.x, state.pos.z), coast = skyPass.coastAt(state.pos.x, state.pos.z), kind = lakeBreezeHere(shore, coast, b);
+  const shore = skyPass.shoreAt(state.pos.x, state.pos.z), coast = skyPass.coastAt(state.pos.x, state.pos.z), kind = lakeBreezeHere(shore, coast, b, ll.lat);
   window.__dream.lakeBreeze = { kind, shore, coast, day: b.day, night: b.night };
   if (!kind) return;
-  const day = Math.floor((now + (ll.lon / 15) * 3600 + (kind === "night" ? 43200 : 0)) / 86400);
+  const day = Math.floor((now + (ll.lon / 15) * 3600 + (kind === "day" ? 0 : 43200)) / 86400);
   const key = `${kind}:${day}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
   if (key === lakeBreezeSaid) return;
   lakeBreezeSaid = key;
-  const lake = world.inland.nearestBigLake(state.pos.x, state.pos.z);
+  const lake = world.inland.nearestBigLake(state.pos.x, state.pos.z, kind === "day" ? 40000 : 150000); // out on the water, the lake's own shore can be far
   logLine(lakeBreezeLine(kind, lake?.name, Math.round(ll.lat * 7 + ll.lon * 3)), "sky");
 }
 // Valley winds (12-13): on a summer afternoon among mountains the air climbs the slopes and every summit wears a cap of
@@ -491,6 +491,7 @@ function wade() {
   const lk = state.mode === "water" ? world.inland.lakeAt(state.pos.x, state.pos.z) : null;
   if (state.mode === "water" && !lk) return; // the sea says nothing as you swim it
   const w = lk ? { kind: "lake", name: lk.name, reservoir: lk.reservoir, level: lk.level, swim: true } : world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y), now = realNow();
+  if (w?.kind === "lake") { const ll = world.frame.toLatLon(state.pos.x, state.pos.z); w.warmth = lakeWarmth(ll.lat, w.level, now); }
   if (!w) { if (wading.key && now - wading.since > 60) wading.key = ""; return; }
   const key = `${w.kind}:${w.name}`;
   wading.since = now;

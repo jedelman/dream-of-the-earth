@@ -170,3 +170,16 @@ test("swimming out into a lake says so", () => {
   assert.equal(wadeLine({ kind: "lake", name: "Lago Titicaca", swim: true }), "You swim out into Lago Titicaca. It's deep, still and cold, and nobody's waves but yours.");
   assert.match(wadeLine({ kind: "lake", name: "", reservoir: true, swim: true }), /^You swim out into a reservoir\. Somewhere down the valley/);
 });
+
+test("a lake's water is warm in the tropics, cool in a mid-latitude summer, cold up high and in winter", async () => {
+  const { lakeWarmth, wadeLine } = await import("../web/js/inland.js");
+  const july = Date.UTC(2026, 6, 15) / 1000, jan = Date.UTC(2026, 0, 15) / 1000;
+  assert.equal(lakeWarmth(-1, 1134, jan), "warm", "Lake Victoria");
+  assert.equal(lakeWarmth(-16, 3812, jan), "cold", "Titicaca");
+  assert.equal(lakeWarmth(42, 174, july), "cool", "Lake Erie in July");
+  assert.equal(lakeWarmth(42, 174, jan), "cold", "Lake Erie in January");
+  assert.equal(lakeWarmth(61, 100, july), "cold", "too far north");
+  assert.equal(wadeLine({ kind: "lake", name: "Lake Victoria", warmth: "warm" }), "You wade into Lake Victoria. Its water is still, and warm round your feet.");
+  assert.equal(wadeLine({ kind: "lake", name: "Lake Erie", warmth: "cool", swim: true }), "You swim out into Lake Erie. It's deep, still and cool, and nobody's waves but yours.");
+  assert.match(wadeLine({ kind: "lake", name: "Lago Titicaca", warmth: "cold" }), /cold round your feet/);
+});

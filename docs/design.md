@@ -1552,7 +1552,8 @@ under 12 m)"), and the river quests made it stranger: a quest up the Amazon, pas
   everyone and keyed in atlases, so moving them would move what people have found.
 - **Wading:** walk into one and you're told which, once (until you've been out of it a minute): "You wade into the Loire.
   It tugs at your feet on its way downhill." / "You wade into Lago Titicaca. Its water is still, and cold round your
-  feet." Lakes go by Natural Earth's own name for them; rivers by their English name.
+  feet." (Since 12-15 a lake is warm, cool or cold by where and when: "…Lake Victoria. Its water is still, and warm round
+  your feet.") Lakes go by Natural Earth's own name for them; rivers by their English name.
 - **Rivers run downhill (built 11-16, overnight; `flowSign`, `flowSpeed` in `inland.js`, the streaks in `inlandwater.js`):**
   - **Which way:** Natural Earth draws its river lines either way round (the twelve pieces of the Mekong in one tile
     point every which way, end to end), so the drawing can't be trusted. Each river line is sampled along its length every 500 m or more (at most
@@ -2289,7 +2290,42 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        weaker, reach less far inland, and are strongest in early summer when the water is coldest); no night storms
        over the lake (Lake Victoria's are famous: the land breezes from every shore meet over the water); lakes
        narrower than a few 3.75 km texels barely register. Nothing stored or sent; no new data, records, lexicons or
-       scopes.
+       scopes. (The night storms came the next night, below.)
+   - **Night storms over big warm lakes (built 12-15, overnight):** the lake breezes' own "Left open": "Lake Victoria's
+     famous night storms over the water (the land breezes from every shore meet in the middle)".
+     - **What it does:** at night a big lake's land breezes blow off every shore at once, so out over the middle they
+       meet with nowhere to go but up. Where the water is warm (within ~16° of the equator, fading out by 30°), that
+       rising air grows thunderstorms over the lake all night and into the small hours, in cells like the breezes'
+       line, while the shores stay clear. By day the lake clears as before. Lake Victoria's night and early-morning
+       storms over the water are the case it's drawn from **(unverified this session; recalled from the literature,
+       e.g. Thiery et al. 2016 in Nature Communications)**; Malawi and Tanganyika get them too.
+     - **How:** `lakeStorm(shore, coast, b, lat)` in `weather.js`: the night breeze's strength × how far out on the
+       lake you are (`LAKE_STORM_KM`, 6 km starts it, 16 km completes it) × warmth (`LAKE_STORM_LAT`). Only where a
+       lake is the nearer water (the breezes' shore 2 km nearer than the sea's) and over the water, so a lake must be
+       some 15 km across or more; the middle of a lake wider than 128 km (where the shore byte clamps at −64 km) still
+       counts. `lakeStormed` adds cover (+0.45 k) and storm (+0.75 k in cells); the sky shader mirrors it.
+     - **The words:** out on such a lake at night the log says, once a night per ~220 km, ahead of the plain night
+       breeze line: "The night breezes are blowing off every shore of Lake Victoria at once, and out here they meet
+       over the warm water and rise: thunderstorms are building over the lake." (or "The shores are clear tonight, but
+       out over Lake Victoria the land breezes have met…"). Out on the water the lake's name is now looked for up to
+       150 km off (it was 40 km, so the middle of Victoria went unnamed). `__dream.lakeBreeze.kind` is `"storm"` there.
+     - **The wade line knows warmth:** it said every lake was "cold round your feet", even Victoria, which jarred beside
+       "the water still holds the day's warmth" (the 12-14 log). `lakeWarmth(lat, level, t)` in `inland.js`: "warm" within
+       25° of the equator below 2,000 m (Victoria, at 1,134 m, is about 25 °C all year **(unverified)**), "cool" in a
+       mid-latitude summer (noon sun above ~53°, below 1,500 m, within 55°), else "cold" (Titicaca, any lake in winter,
+       the far north). "You wade into Lake Victoria. Its water is still, and warm round your feet."
+     - **Tested** in `test/clouds.test.js` (mid-lake and 20 km out storm at 02:00 local; 3 km out, on shore, by day, on
+       the sea and at 46° N they don't; storm in `weatherAt` over a month of nights is higher with the lake than
+       without; the log's kinds and wording) and `test/inland.test.js` (warmth for Victoria, Titicaca, Erie in July
+       and January, 61° N; the wade and swim lines).
+     - **Seen (headless, desktop and Pixel 7, no page errors):** over Lake Victoria
+       (`?seed=7&born=land&lat=-0.75&lon=32.5&alt=1300&heading=120`) at 06:35 local on 15 December, against `main` at the
+       same instant: a dark storm deck over the lake ahead, where `main` is near-clear with scattered cumulus; the storm
+       line fires and names the lake, `main` says nothing. `docs/shots/2026-12-15-lake-storms/`.
+     - **Not true to life:** real Victoria storms favour the lake's west side (the prevailing easterlies push the meeting
+       line west); here they sit over the whole middle. No lightning (the sky has none yet). Warmth is by latitude,
+       height and season, not measured water temperature (that waits on #82's licence call). Nothing stored or sent; no
+       new data, records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
