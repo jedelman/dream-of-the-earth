@@ -8,6 +8,9 @@ import { whatStands, chainKeys, SITE, isMod } from "./builds.js";
 import { planner, M_PER_DEG } from "./plan.js";
 import { siteTriangles, geometryOf, hullObject, turnHull, growthTriangles, riseEase } from "./buildings.js";
 import { hullWords } from "./modulators.js";
+import { skyAt, litWindows, splitPanes, paneColours } from "./livedin.js";
+import { sunDirection } from "./sun.js";
+import { mulberry32 } from "./rng.js";
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
@@ -27,6 +30,10 @@ let heavens = 0, spinning = false; // days from now that the Hulls of the Heaven
 let growing = null; // watching a building grow: { s, k (the step shown), from (when it began, ms), frame (the finished view) }
 const STEP_MS = 1150, RISE_MS = 800;
 const skyTime = () => Date.now() / 1000 + heavens * DAY;
+// Lived in: each building under its own sky. Its light follows the sky clock turned to the same day (whole days only,
+// so a spinning year doesn't flicker day and night), run on by dayShift hours ("A day in a minute").
+let dayShift = 0, dayspin = false, skyAt_ = 0;
+const lightTime = () => Date.now() / 1000 + Math.round(heavens) * DAY + dayShift * 3600;
 const touched = new Map(); // site key -> when anyone last made or tended something there (seconds)
 
 // ---- Words ----
@@ -58,7 +65,8 @@ const ghostMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading
 const crystalMat = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.74, depthWrite: false, shininess: 140, specular: new THREE.Color(1, 1, 1), emissive: new THREE.Color(0.2, 0.13, 0.36) });
 const edgeMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
 const ghostEdgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.8, 0.76, 1), transparent: true, opacity: 0.5, depthWrite: false });
-const SHARED = new Set([solidMat, ghostMat, crystalMat, edgeMat, ghostEdgeMat]);
+const paneMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }); // windows: lit ones glow
+const SHARED = new Set([solidMat, ghostMat, crystalMat, edgeMat, ghostEdgeMat, paneMat]);
 
 /** The stage a site stands on: sky light, a sun that casts shadows, the ground and the lot. */
 function stageFor(s) {
@@ -74,6 +82,7 @@ function stageFor(s) {
   sun.shadow.bias = -0.001;
   sun.shadow.normalBias = side / 120; // flat ribbons a hand above the ground otherwise stripe with their own shadow
   scene.add(sun, sun.target);
+  scene.userData.light = { sun, hemi: scene.children[0] };
   const ground = new THREE.Mesh(new THREE.CircleGeometry(side * 1.15, 48), new THREE.MeshLambertMaterial({ color: COLORS.ground }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(side / 2, -0.2, -side / 2);
@@ -124,14 +133,16 @@ function sceneFor(s, withSketch, t = skyTime()) {
   const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles({ root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null, standsMods: built?.mods ?? [], sketchMods: over?.mods ?? [] }, () => 0);
   const scene = stageFor(s), side = s.root.side, hulls = [];
   const box = new THREE.Box3(new THREE.Vector3(0, 0, -side), new THREE.Vector3(side, 6, 0));
-  addTris(scene, solid, solidMat, 0, box);
+  const { rest, panes, windows } = splitPanes(solid ?? { pos: [], col: [], tag: [] });
+  addTris(scene, rest, solidMat, 0, box);
+  const paneMesh = addTris(scene, panes, paneMat, 0, box);
   addTris(scene, crystal, crystalMat, 3, box);
   addTris(scene, ghost, ghostMat, 4, box);
   addHulls(scene, astral, t, crystalMat, edgeMat, box, hulls);
   addHulls(scene, ghostAstral, t, ghostMat, ghostEdgeMat, box, hulls);
   const c = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
   // Look from lower down at a building that floats or hangs, so the air under it shows.
-  return { scene, centre: c, radius, hulls, tilt: isAloft([...(built?.mods ?? []), ...(over?.mods ?? [])]) ? 0.3 : 0.62 };
+  return { scene, centre: c, radius, hulls, tilt: isAloft([...(built?.mods ?? []), ...(over?.mods ?? [])]) ? 0.3 : 0.62, panes: paneMesh, paneTris: panes, windows };
 }
 
 /**
@@ -176,6 +187,84 @@ function aim(camera, view, angle) {
   camera.lookAt(view.centre.x, view.centre.y * 0.6, view.centre.z);
 }
 
+// ---- Lived in: the sky where it stands ----
+// Its light comes from where the Sun is there now (or the Moon, by night), the backdrop is that sky's colour, with
+// stars by night and the Moon when it's up, and its windows light up in the evening and go dark one by one.
+const SKY = {
+  day: { css: "radial-gradient(120% 90% at 50% 12%, #b9c6f0 0%, #8d97d6 55%, #5d5ea6 100%)", clear: 0x8d97d6, hemi: 0xdcd6ff, ground: 0x4a3b2a, hi: 1.35 },
+  dawn: { css: "radial-gradient(120% 90% at 50% 12%, #f3b08e 0%, #a96f9c 50%, #3a2a5e 100%)", clear: 0xa96f9c, hemi: 0xffc8b0, ground: 0x3a2a2a, hi: 0.8 },
+  dusk: { css: "radial-gradient(120% 90% at 50% 12%, #f29c72 0%, #9a5b8e 50%, #2e2152 100%)", clear: 0x9a5b8e, hemi: 0xffb894, ground: 0x3a2a2a, hi: 0.8 },
+  night: { css: "radial-gradient(120% 90% at 50% 12%, #2c2456 0%, #171030 55%, #0c0819 100%)", clear: 0x171030, hemi: 0x6f78c4, ground: 0x1a1420, hi: 0.42 },
+};
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+/** Light a view as the sky over its site is at t; light its windows; returns the sky. */
+function applySky(v, s, t = lightTime()) {
+  const c = centre(s.root), sky = skyAt(c.lat, c.lon, t), L = v.scene.userData.light, side = s.root.side, p = SKY[sky.part];
+  const bySun = sky.sun.altitude > -2, body = bySun ? sky.sun : sky.moon.altitude > 0 ? sky.moon : null;
+  if (body) {
+    const d = sunDirection({ altitude: Math.max(5, body.altitude), azimuth: body.azimuth }); // keep shadows on the lot
+    L.sun.position.set(side / 2 + d.x * side * 1.5, d.y * side * 1.5, -side / 2 + d.z * side * 1.5);
+  }
+  L.sun.intensity = bySun ? 1.6 * clamp01((sky.sun.altitude + 2) / 14) : body ? 0.2 + 0.45 * sky.moon.lit : 0;
+  L.sun.color.set(!bySun ? 0xb8c4ff : sky.sun.altitude < 8 ? 0xffb27a : 0xfff0d6);
+  L.hemi.color.set(p.hemi);
+  L.hemi.groundColor.set(p.ground);
+  L.hemi.intensity = p.hi;
+  if (v.panes) {
+    const lit = litWindows(v.windows, s.root.seed ?? 0, sky, t, c.lon), key = lit.join("");
+    if (key !== v.litKey) {
+      v.litKey = key;
+      const a = v.panes.geometry.getAttribute("color");
+      a.array.set(paneColours(v.paneTris, lit));
+      a.needsUpdate = true;
+    }
+  }
+  return sky;
+}
+/** The backdrop behind the live view: the sky's colour, stars by night, the Moon in its phase when it's up. */
+const stars = (() => {
+  const c = $("stars"), g = c.getContext("2d"), r = mulberry32(20261215);
+  c.width = 640; c.height = 480;
+  for (let i = 0; i < 170; i++) {
+    const x = r() * 640, y = r() ** 1.6 * 230, a = 0.35 + r() * 0.65, big = r() < 0.08;
+    g.fillStyle = `rgba(255, 250, 235, ${a})`;
+    g.beginPath(); g.arc(x, y, big ? 1.5 : 0.8, 0, Math.PI * 2); g.fill();
+  }
+  return c;
+})();
+let moonDrawn = "";
+function backdrop(sky, lat) {
+  const stage = $("view").parentElement;
+  stage.style.background = SKY[sky.part].css;
+  stars.style.opacity = sky.part === "night" ? "1" : sky.part === "day" ? "0" : String(clamp01((-sky.sun.altitude + 4) / 10) * 0.6);
+  const m = $("moon"), up = sky.moon.altitude > 0;
+  m.hidden = !up;
+  if (!up) return;
+  // Waxing, the lit side is to the west of the Moon's face (the right, seen from the north; the left from the south).
+  const key = `${Math.round(sky.moon.lit * 40)}${sky.moon.waxing}${lat >= 0}`;
+  if (key === moonDrawn) return;
+  moonDrawn = key;
+  const g = m.getContext("2d"), r = 26, k = 1 - 2 * sky.moon.lit; // 1: new; -1: full
+  m.width = m.height = 64;
+  g.translate(32, 32);
+  if (sky.moon.waxing !== lat >= 0) g.scale(-1, 1);
+  g.fillStyle = "rgba(70, 64, 100, 0.85)"; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); // earthshine
+  g.fillStyle = "#f6f0da"; g.beginPath(); g.arc(0, 0, r, -Math.PI / 2, Math.PI / 2); g.fill(); // the lit half
+  g.fillStyle = k > 0 ? "rgba(70, 64, 100, 1)" : "#f6f0da";
+  g.beginPath(); g.ellipse(0, 0, Math.max(0.01, Math.abs(k) * r), r, 0, 0, Math.PI * 2); g.fill(); // the terminator
+}
+function sayDay(sky) {
+  $("skyline").textContent = dayShift ? `${sky.words} (${dayShift < 0 ? "" : "+"}${Math.floor(dayShift)} h)` : sky.words;
+  $("day").textContent = dayspin ? "❚❚ Stop" : "▶ A day in a minute";
+  $("daynow").hidden = !dayShift && !dayspin;
+}
+function relight(t = lightTime()) {
+  if (!view || !current) return;
+  const sky = applySky(view, current, t), c = centre(current.root);
+  backdrop(sky, c.lat);
+  sayDay(sky);
+}
+
 // The live view: one renderer, the chosen building turning slowly; drag to turn it yourself.
 const canvas = $("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -205,6 +294,8 @@ function frame(t) {
     turnHulls(view, skyTime());
     sayWhen();
   }
+  if (view && dayspin && !document.hidden) { dayShift = (dayShift + dt * 0.4) % 24; relight(); } // 24 hours a minute
+  else if (view && (spinning || t - skyAt_ > 1000)) { skyAt_ = t; relight(); }
   if (view && !still) for (const m of view.hulls) m.position.y = m.userData.hull.centre[1] + Math.sin(t / 1000 * 0.6 + (m.userData.hull.seed % 100)) * 0.8;
   if (growing && view?.riser) {
     const f = still ? 1 : riseEase((t - growing.from) / RISE_MS);
@@ -244,6 +335,7 @@ function showStep(k, t = performance.now()) {
   const s = growing.s, e = s.built[k];
   if (view) dispose(view.scene);
   view = growFor(s, k, growing.frame);
+  relight();
   growing.k = k;
   growing.from = t;
   const cap = $("stepcap");
@@ -282,6 +374,8 @@ function thumbnail(s) {
   thumbs.setSize(360, 240, false);
   thumbs.setClearColor(0x1d1538, 1);
   const v = sceneFor(s, !s.built.length), cam = new THREE.PerspectiveCamera(32, 1.5, 1, 4000);
+  const sky = applySky(v, s, Date.now() / 1000); // each card shows its building as it is there now
+  thumbs.setClearColor(SKY[sky.part].clear, 1);
   aim(cam, v, 0.7);
   thumbs.render(v.scene, cam);
   const url = thumbs.domElement.toDataURL("image/jpeg", 0.86);
@@ -314,6 +408,8 @@ function paint() {
   const s = current;
   if (view) dispose(view.scene);
   view = sceneFor(s, showSketch);
+  view.litKey = "";
+  relight();
   const c = centre(s.root), ppl = makers(s);
   $("ftitle").textContent = headline(s);
   $("fmeta").replaceChildren(`${whereOf(s.root)} · ${s.root.side} m across · staked by `, who(s.root.did),
@@ -370,6 +466,8 @@ $("now").addEventListener("click", () => {
   if (view) { turnHulls(view, skyTime()); $("hullwords").replaceChildren(...view.hulls.map((m) => h("span", { class: "hw" }, hullWords(m.userData.hull.seed, skyTime())))); }
   sayWhen();
 });
+$("day").addEventListener("click", () => { dayspin = !dayspin; relight(); });
+$("daynow").addEventListener("click", () => { dayspin = false; dayShift = 0; relight(); });
 $("copy").addEventListener("click", async () => {
   const url = `${location.origin}${location.pathname}#${current.root.key}`;
   try { await navigator.clipboard.writeText(url); $("msg").textContent = "Link copied."; } catch { $("msg").textContent = url; }

@@ -8,6 +8,7 @@ import { curved } from "./curvature.js";
 import { layerTransparent } from "./skyshader.js";
 import { M_PER_DEG } from "./plan.js";
 import { modulate, sameMods, astralShape, TREE, GROUND, STAKES, PLINTH } from "./modulators.js";
+import { skyAt, litWindows, splitPanes, paneColours, residents, napping, DARK_PANE } from "./livedin.js";
 
 const MAX_SITES = 12; // drawn at once
 const MAX_OPENINGS = 900; // per building
@@ -15,7 +16,7 @@ const GHOST = new THREE.Color(0.8, 0.76, 1);
 
 const COLORS = {
   wall: [0.86, 0.8, 0.7], wallHigh: [0.9, 0.84, 0.74], plinth: [0.55, 0.5, 0.44], roof: [0.62, 0.36, 0.28], roofFlat: [0.56, 0.54, 0.5],
-  garden: [0.42, 0.56, 0.3], window: [0.13, 0.16, 0.21], door: [0.36, 0.22, 0.12], shop: [0.5, 0.3, 0.12], canopy: [0.6, 0.42, 0.3],
+  garden: [0.42, 0.56, 0.3], window: DARK_PANE, door: [0.36, 0.22, 0.12], shop: [0.5, 0.3, 0.12], canopy: [0.6, 0.42, 0.3],
   street: [0.5, 0.47, 0.43], plaza: [0.68, 0.62, 0.52], common: [0.5, 0.64, 0.36], park: [0.38, 0.58, 0.3], pocket: [0.64, 0.6, 0.5],
   sponge: [0.36, 0.55, 0.52], other: [0.55, 0.55, 0.45], trunk: [0.36, 0.26, 0.18], stake: [0.85, 0.82, 0.74], rope: [0.92, 0.86, 0.6],
 };
@@ -374,8 +375,34 @@ export function buildBuildings(scene) {
   const live = new Map(); // site key -> { site, root, solid, ghost, crystal, hulls, x, z, clearing }
   const edgeMat = curved(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }), "-hulledge");
   const ghostEdgeMat = curved(new THREE.LineBasicMaterial({ color: GHOST, transparent: true, opacity: 0.5, depthWrite: false }), "-hullghostedge");
-  let hullsAt = 0;
+  // Windows: unlit, so a lit one glows at night (livedin.js decides which are lit, from the sky where the site is).
+  const paneMat = curved(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), "-buildingpane");
+  let hullsAt = 0, litAt = 0;
   let version = 0;
+  const centreOf = (root) => {
+    const lat = root.latE6 / 1e6 + root.side / 2 / M_PER_DEG;
+    return { lat, lon: root.lonE6 / 1e6 + root.side / 2 / (M_PER_DEG * Math.max(0.05, Math.cos((lat * Math.PI) / 180))) };
+  };
+  /** Light a site's windows as the sky over it is now. */
+  function light(e) {
+    if (!e.panes) return;
+    const t = Date.now() / 1000, c = centreOf(e.site.root), lit = litWindows(e.windows, e.site.root.seed ?? 0, skyAt(c.lat, c.lon, t), t, c.lon), key = lit.join("");
+    if (key === e.litKey) return;
+    e.litKey = key;
+    const a = e.panes.geometry.getAttribute("color");
+    a.array.set(paneColours(e.paneTris, lit));
+    a.needsUpdate = true;
+  }
+  /** Who lives in a site's squares (livedin.js), in world metres, each knowing when it naps. */
+  function residentsOf(site, sw) {
+    if (!site.stands) return [];
+    const c = centreOf(site.root);
+    return residents(site.stands, { side: site.root.side, south: site.root.latE6 < 0, seed: site.root.seed ?? 0 }).map((r) => {
+      let at = -Infinity, naps = false;
+      const napsAt = (t) => { if (Math.abs(t - at) > 60) { at = t; naps = napping(r, skyAt(c.lat, c.lon, t)); } return naps; };
+      return { ...r, x: sw.x + r.x, z: sw.z + r.z, napsAt };
+    });
+  }
 
   /** A site's meshes. prev: what was drawn there before; if what stands has grown since, the new parts rise. */
   function mesh(site, world, prev = null) {
@@ -391,7 +418,17 @@ export function buildBuildings(scene) {
     root.userData.site = site.key;
     const side = site.root.side, out = { site, root, x: sw.x + side / 2, z: sw.z - side / 2, solid: null, ghost: null, crystal: null, hulls: [] };
     out.clearing = (site.stands ?? site.sketch)?.buildings?.length ? { x0: sw.x - 2, x1: sw.x + side + 2, z0: sw.z - side - 2, z1: sw.z + 2 } : null;
-    if (!isEmpty(solid)) { out.solid = new THREE.Mesh(geometryOf(solid), solidMat); out.solid.frustumCulled = false; root.add(out.solid); }
+    out.residents = residentsOf(site, sw);
+    const { rest, panes, windows } = solid ? splitPanes(solid, DARK_PANE) : { rest: null, panes: null, windows: 0 };
+    if (!isEmpty(rest)) { out.solid = new THREE.Mesh(geometryOf(rest), solidMat); out.solid.frustumCulled = false; root.add(out.solid); }
+    if (!isEmpty(panes)) {
+      out.panes = new THREE.Mesh(geometryOf(panes), paneMat);
+      out.panes.frustumCulled = false;
+      out.paneTris = panes;
+      out.windows = windows;
+      root.add(out.panes);
+      light(out);
+    }
     if (!isEmpty(ghost)) { out.ghost = new THREE.Mesh(geometryOf(ghost), ghostMat); out.ghost.frustumCulled = false; out.ghost.renderOrder = 4; root.add(out.ghost); }
     if (!isEmpty(crystal)) { out.crystal = new THREE.Mesh(geometryOf(crystal), crystalMat); out.crystal.frustumCulled = false; out.crystal.renderOrder = 3; root.add(out.crystal); }
     for (const [list, mat, lm] of [[astral, crystalMat, edgeMat], [ghostAstral, ghostMat, ghostEdgeMat]]) for (const a of list) { const m = hullObject(a, Date.now() / 1000, mat, lm); out.hulls.push(m); root.add(m); }
@@ -406,6 +443,7 @@ export function buildBuildings(scene) {
     root.userData.site = site.key;
     const side = site.root.side, out = { site, root, x: sw.x + side / 2, z: sw.z - side / 2, solid: null, ghost: null, crystal: null, hulls: [], world, riseFrom: performance.now(), parts: [] };
     out.clearing = site.stands?.buildings?.length ? { x0: sw.x - 2, x1: sw.x + side + 2, z0: sw.z - side - 2, z1: sw.z + 2 } : null;
+    out.residents = residentsOf(site, sw);
     const riser = new THREE.Group(), grower = new THREE.Group();
     riser.position.y = g.floor;
     riser.scale.y = 0.001;
@@ -441,6 +479,7 @@ export function buildBuildings(scene) {
   function dispose(e) {
     group.remove(e.root);
     e.solid?.geometry.dispose();
+    e.panes?.geometry.dispose();
     e.ghost?.geometry.dispose();
     e.crystal?.geometry.dispose();
     for (const m of e.hulls) disposeHull(m);
@@ -470,6 +509,8 @@ export function buildBuildings(scene) {
       for (const [k, e] of live) { dispose(e); live.set(k, mesh(e.site, world)); }
       version++;
     },
+    /** Who lives in the squares of the buildings drawn (livedin.js), in world metres: for critters.js. */
+    residents() { return [...live.values()].flatMap((e) => e.residents ?? []); },
     /** Squares where the world's plants shouldn't be drawn: sites with a building on them. */
     clearings() { return [...live.values()].map((e) => e.clearing).filter(Boolean); },
     /** Changes whenever what's drawn does. */
@@ -485,6 +526,8 @@ export function buildBuildings(scene) {
         if (f >= 1) { dispose(e); live.set(k, mesh(e.site, e.world)); }
       }
       crystalMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 0.9);
+      // Windows light up through the evening and go dark one by one through the night: looked at every 20 seconds.
+      if (Date.now() - litAt > 20000) { litAt = Date.now(); for (const e of live.values()) light(e); }
       // The Hulls bob, and every minute turn to where the sky has gone (slowly: the Moon moves half a degree an hour).
       const turn = Date.now() - hullsAt > 60000;
       if (turn) hullsAt = Date.now();

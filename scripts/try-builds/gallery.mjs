@@ -1,7 +1,7 @@
 // Tries the public buildings page headless: two public sites and one mutuals-only site (records.mjs) served in place
 // of Constellation, plc.directory, a PDS and Bluesky's AppView. Opens /buildings, then one building by its link, and
 // shows its sketch. Screenshots go to $OUT. PHONE=1 for a phone's screen. EMPTY=1 for nobody having shared anything.
-// GROW=n to watch the nth building grow, with a screenshot of the stage every moment or so.
+// LIVED=n to see the nth building under its sky through a day. GROW=n to watch the nth building grow, with a screenshot of the stage every moment or so.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 import { createRequire } from "node:module";
 import { makeRecords, JASON, KIN, CLAUDE } from "./records.mjs";
@@ -79,6 +79,20 @@ if (!EMPTY) {
       await p.locator(".stage").screenshot({ path: `${OUT}/w-${k}.png` });
       if (await p.locator("#ghost").isVisible()) { await p.locator("#ghost").click(); await p.waitForTimeout(2000); await p.locator(".stage").screenshot({ path: `${OUT}/w-${k}-sketch.png` }); }
     }
+  }
+  if (process.env.LIVED) {
+    // Lived in: the building under its own sky, then run through a day ("A day in a minute").
+    await p.locator(".card").nth(Number(process.env.LIVED) - 1).click(); await p.waitForTimeout(2500);
+    console.log("sky:", await p.locator("#skyline").innerText());
+    await p.locator(".stage").screenshot({ path: `${OUT}/sky-now.png` });
+    await p.locator("#day").click();
+    for (let k = 0; k < 8; k++) {
+      await p.waitForTimeout(7000);
+      console.log(`sky ${k}:`, await p.locator("#skyline").innerText());
+      await p.locator(".stage").screenshot({ path: `${OUT}/sky-${k}.png` });
+    }
+    await p.locator("#daynow").click(); await p.waitForTimeout(500);
+    console.log("back:", await p.locator("#skyline").innerText(), await p.locator("#daynow").isVisible());
   }
   if (process.env.GROW) {
     // Watch it grow: a building (GROW=n, the nth card) replays its moves, one pattern at a time.

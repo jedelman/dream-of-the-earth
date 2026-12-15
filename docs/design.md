@@ -1924,6 +1924,21 @@ maker affirms it. That's your research-watch rule, "only trust independent agree
     roof comes up out of its walls. A pattern that changes nothing you can see moves nothing. An impossible thing
     changes the whole space, so the whole building rises again.
   - With reduced motion, nothing rises, and the page steps through more slowly.
+- **Lived in (12-15).** The third of Jason's picks (`livedin.js`, pure, tested in Node).
+  - **Its own sky.** On the buildings page each building is lit by where the Sun is over it right now, or by the Moon
+    at night (moonlit shadows, brighter the fuller it is), against that sky's colour, with stars by night and the Moon
+    drawn in its phase when it's up. A line says what time it is there, "Night there: by the sun it's 3:12 a.m., and the
+    Moon is up, 64% lit." It's the sun's time (local mean solar time from the longitude): the game has no time-zone
+    data, so it says "by the sun" rather than give a clock time that could be an hour off. "▶ A day in a minute" runs
+    it through a day. The cards show each building as it is there now. In the game, the sky is already the real one.
+  - **Lit windows.** Windows are drawn unlit, so a lit one glows: none by day, most through the evening, then fewer
+    as the night goes on (each window has its own bedtime, a different one each night, so they go dark one by one and
+    don't come back on), and a few again before dawn. In the game they're looked at every 20 seconds.
+  - **Who lives there.** A building's courtyards and plazas each get a little bird or two, its commons a bunny or two,
+    and a sunny place (Sunny Place, 161) always has a bunny, curled up napping there through the warm middle of a
+    sunny day. At most eight a site, placed from the site's seed and each square's id, so everyone sees the same ones.
+    In the game they're ordinary critters (`critters.js`): they wander only their square, can be startled or
+    befriended, and birds roost at night. The page doesn't draw them: at its scale they'd be specks.
 - **Not done yet**: building together live over Jetstream; renewing your own sketches; ratifying part of a sketch;
   a list of sites anywhere (like the cairns list). Whether every browser grows byte-identical plans is
   **(unverified)**: tested in Node and headless Chromium only. One engine oddity, untouched: Four-Story Limit can run

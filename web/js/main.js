@@ -3630,7 +3630,12 @@ function frame() {
   if (world && buildingsWorld !== world) { buildingsWorld = world; buildings.place(world); builder.redraw(); }
   if (world && !rebuilding && !state.realm) { const q = hereForBuilding(); if (q && builder.due(q, realNow())) builder.refresh(); } // signed out: public sites
   buildings.update(t);
-  if (world && (clearedFor.v !== buildings.version || clearedFor.w !== world)) { world.plants.setClearings(buildings.clearings()); clearedFor.v = buildings.version; clearedFor.w = world; }
+  if (world && (clearedFor.v !== buildings.version || clearedFor.w !== world)) {
+    world.plants.setClearings(buildings.clearings());
+    world.critters?.setResidents(buildings.residents()); // Lived in: bunnies in a building's commons, birds in its courtyards
+    window.__dream.residents = buildings.residents().map((r) => ({ kind: r.kind, sunny: r.sunny, napping: r.napsAt(realNow()) }));
+    clearedFor.v = buildings.version; clearedFor.w = world;
+  }
   if (world && !state.ride) flock.update(t, dt, realNow(), world, camera, canvas);
   placeMyBubble();
   if (t - shareTickAt > 1) {
