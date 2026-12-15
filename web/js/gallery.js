@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { discoverPublicBuilds } from "./atproto.js";
 import { whatStands, chainKeys, SITE, isMod } from "./builds.js";
 import { planner, M_PER_DEG } from "./plan.js";
-import { siteTriangles, geometryOf, hullObject, turnHull } from "./buildings.js";
+import { siteTriangles, geometryOf, hullObject, turnHull, growthTriangles, riseEase } from "./buildings.js";
 import { hullWords } from "./modulators.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,6 +24,8 @@ const DAY = 86400;
 
 let found = null, sites = [], P = null, current = null, showSketch = true;
 let heavens = 0, spinning = false; // days from now that the Hulls of the Heavens are turned to; a year a minute when spinning
+let growing = null; // watching a building grow: { s, k (the step shown), from (when it began, ms), frame (the finished view) }
+const STEP_MS = 1150, RISE_MS = 800;
 const skyTime = () => Date.now() / 1000 + heavens * DAY;
 const touched = new Map(); // site key -> when anyone last made or tended something there (seconds)
 
@@ -58,16 +60,8 @@ const edgeMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: t
 const ghostEdgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.8, 0.76, 1), transparent: true, opacity: 0.5, depthWrite: false });
 const SHARED = new Set([solidMat, ghostMat, crystalMat, edgeMat, ghostEdgeMat]);
 
-/**
- * A scene for one site: ground, what stands, and (if asked) the newest sketch as a ghost, with any Hulls of the
- * Heavens turned to the sky at time t. Returns { scene, centre, radius, hulls }.
- */
-function sceneFor(s, withSketch, t = skyTime()) {
-  const builtKeys = s.built.map((e) => e.key);
-  const built = s.built.length ? P.grow(s.built, builtKeys) : null;
-  const sk = withSketch ? s.sketches[0] : null;
-  const over = sk ? P.grow(sk.chain, sk.keys) : null;
-  const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles({ root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null, standsMods: built?.mods ?? [], sketchMods: over?.mods ?? [] }, () => 0);
+/** The stage a site stands on: sky light, a sun that casts shadows, the ground and the lot. */
+function stageFor(s) {
   const scene = new THREE.Scene(), side = s.root.side;
   scene.add(new THREE.HemisphereLight(0xdcd6ff, 0x4a3b2a, 1.35));
   const sun = new THREE.DirectionalLight(0xfff0d6, 1.6);
@@ -89,29 +83,82 @@ function sceneFor(s, withSketch, t = skyTime()) {
   ground.receiveShadow = true;
   lot.receiveShadow = true;
   scene.add(ground, lot);
-  const box = new THREE.Box3(new THREE.Vector3(0, 0, -side), new THREE.Vector3(side, 6, 0));
-  for (const [tris, mat, order] of [[solid, solidMat, 0], [crystal, crystalMat, 3], [ghost, ghostMat, 4]]) {
-    if (!tris?.pos.length) continue;
-    const m = new THREE.Mesh(geometryOf(tris), mat);
-    m.renderOrder = order;
-    m.castShadow = mat !== ghostMat;
-    m.receiveShadow = mat === solidMat;
-    scene.add(m);
-    box.union(m.geometry.boundingBox ?? (m.geometry.computeBoundingBox(), m.geometry.boundingBox));
-  }
-  const hulls = [];
-  for (const [list, mat, lm] of [[astral, crystalMat, edgeMat], [ghostAstral, ghostMat, ghostEdgeMat]]) for (const a of list) {
+  return scene;
+}
+/** Triangles as a mesh on parent (lifted down by `lift`, for a riser anchored at the ground), growing box. */
+function addTris(parent, tris, mat, order, box, lift = 0) {
+  if (!tris?.pos.length) return null;
+  const geo = geometryOf(tris);
+  if (lift) geo.translate(0, -lift, 0);
+  const m = new THREE.Mesh(geo, mat);
+  m.renderOrder = order;
+  m.castShadow = mat !== ghostMat;
+  m.receiveShadow = mat === solidMat;
+  parent.add(m);
+  if (box) { geo.computeBoundingBox(); box.union(geo.boundingBox.clone().translate(new THREE.Vector3(0, lift, 0))); }
+  return m;
+}
+/** Hulls of the Heavens on parent, turned to the sky at t (centres lifted down by `lift`), growing box. */
+function addHulls(parent, list, t, mat, lm, box, hulls, lift = 0) {
+  for (const a0 of list) {
+    const a = lift ? { ...a0, centre: [a0.centre[0], a0.centre[1] - lift, a0.centre[2]] } : a0;
     const m = hullObject(a, t, mat, lm);
     m.castShadow = mat === crystalMat;
-    scene.add(m);
+    parent.add(m);
     hulls.push(m);
-    const r = a.size / 2 + 1;
-    box.union(new THREE.Box3(new THREE.Vector3(a.centre[0] - r, a.centre[1] - r, a.centre[2] - r), new THREE.Vector3(a.centre[0] + r, a.centre[1] + r, a.centre[2] + r)));
+    const r = a0.size / 2 + 1;
+    if (box) box.union(new THREE.Box3(new THREE.Vector3(a0.centre[0] - r, a0.centre[1] - r, a0.centre[2] - r), new THREE.Vector3(a0.centre[0] + r, a0.centre[1] + r, a0.centre[2] + r)));
   }
+}
+const isAloft = (mods) => mods.some((m) => m.op === "m_levitate" || m.op === "m_hang");
+
+/**
+ * A scene for one site: ground, what stands, and (if asked) the newest sketch as a ghost, with any Hulls of the
+ * Heavens turned to the sky at time t. Returns { scene, centre, radius, hulls, tilt }.
+ */
+function sceneFor(s, withSketch, t = skyTime()) {
+  const builtKeys = s.built.map((e) => e.key);
+  const built = s.built.length ? P.grow(s.built, builtKeys) : null;
+  const sk = withSketch ? s.sketches[0] : null;
+  const over = sk ? P.grow(sk.chain, sk.keys) : null;
+  const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles({ root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null, standsMods: built?.mods ?? [], sketchMods: over?.mods ?? [] }, () => 0);
+  const scene = stageFor(s), side = s.root.side, hulls = [];
+  const box = new THREE.Box3(new THREE.Vector3(0, 0, -side), new THREE.Vector3(side, 6, 0));
+  addTris(scene, solid, solidMat, 0, box);
+  addTris(scene, crystal, crystalMat, 3, box);
+  addTris(scene, ghost, ghostMat, 4, box);
+  addHulls(scene, astral, t, crystalMat, edgeMat, box, hulls);
+  addHulls(scene, ghostAstral, t, ghostMat, ghostEdgeMat, box, hulls);
   const c = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
   // Look from lower down at a building that floats or hangs, so the air under it shows.
-  const aloft = [...(built?.mods ?? []), ...(over?.mods ?? [])].some((m) => m.op === "m_levitate" || m.op === "m_hang");
-  return { scene, centre: c, radius, hulls, tilt: aloft ? 0.3 : 0.62 };
+  return { scene, centre: c, radius, hulls, tilt: isAloft([...(built?.mods ?? []), ...(over?.mods ?? [])]) ? 0.3 : 0.62 };
+}
+
+/**
+ * Step k of watching a building grow (k = 0: the site staked): what stood after step k - 1, still, and what step k
+ * made, rising. Framed like the finished building (frame: its view), so the camera holds still. Returns a view with
+ * `riser`, the group to scale up from the ground.
+ */
+function growFor(s, k, frame, t = skyTime()) {
+  const keys = s.built.map((e) => e.key);
+  const after = P.grow(s.built.slice(0, k + 1), keys.slice(0, k + 1));
+  const before = k ? P.grow(s.built.slice(0, k), keys.slice(0, k)) : null;
+  const g = growthTriangles(s.root, before && { plan: before.plan, mods: before.mods }, { plan: after.plan, mods: after.mods }, () => 0);
+  const scene = stageFor(s), hulls = [], riser = new THREE.Group(), grower = new THREE.Group();
+  riser.position.y = g.floor;
+  riser.scale.y = 0.001;
+  grower.position.y = g.floor;
+  grower.scale.y = g.grow.from;
+  addTris(scene, g.base.solid, solidMat, 0);
+  addTris(scene, g.base.crystal, crystalMat, 3);
+  addHulls(scene, g.base.astral, t, crystalMat, edgeMat, null, hulls);
+  addTris(riser, g.rise.solid, solidMat, 0, null, g.floor);
+  addTris(riser, g.rise.crystal, crystalMat, 3, null, g.floor);
+  addHulls(riser, g.rise.astral, t, crystalMat, edgeMat, null, hulls, g.floor);
+  addTris(grower, g.grow.solid, solidMat, 0, null, g.floor);
+  addTris(grower, g.grow.crystal, crystalMat, 3, null, g.floor);
+  scene.add(riser, grower);
+  return { scene, centre: frame.centre, radius: frame.radius, tilt: frame.tilt, hulls, riser, grower, growFrom: g.grow.from };
 }
 /** Turn a scene's Hulls of the Heavens to the sky at time t. */
 function turnHulls(v, t) {
@@ -134,7 +181,7 @@ const canvas = $("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 const camera = new THREE.PerspectiveCamera(32, 4 / 3, 1, 4000);
 let view = null, angle = 0.7, dragging = null, last = performance.now();
 function resize() {
@@ -159,10 +206,72 @@ function frame(t) {
     sayWhen();
   }
   if (view && !still) for (const m of view.hulls) m.position.y = m.userData.hull.centre[1] + Math.sin(t / 1000 * 0.6 + (m.userData.hull.seed % 100)) * 0.8;
+  if (growing && view?.riser) {
+    const f = still ? 1 : riseEase((t - growing.from) / RISE_MS);
+    view.riser.scale.y = Math.max(0.001, f);
+    view.grower.scale.y = view.growFrom + (1 - view.growFrom) * f;
+    if (t - growing.from > (still ? STEP_MS * 1.6 : STEP_MS)) {
+      if (growing.k + 1 >= growing.s.built.length) stopGrowing();
+      else showStep(growing.k + 1, t);
+    }
+  }
   if (view) { aim(camera, view, angle); renderer.render(view.scene, camera); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Watching it grow: the building's moves replayed from the staking up, each one's new parts rising from the ground,
+// with its name and who made it, and a soft note for each (a different one for an impossible thing).
+let audio = null;
+function pluck(k, weird) {
+  if (!audio) return;
+  try {
+    const scale = [0, 2, 4, 7, 9], n = Math.min(36, scale[k % 5] + 12 * Math.floor(k / 5)), at = audio.currentTime;
+    for (const [mult, type] of weird ? [[1, "sine"], [1.5, "sine"], [2.01, "sine"]] : [[1, "triangle"]]) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type;
+      o.frequency.value = 196 * 2 ** (n / 12) * mult;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(weird ? 0.025 : 0.05, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + (weird ? 1.1 : 0.55));
+      o.connect(g).connect(audio.destination);
+      o.start(at);
+      o.stop(at + 1.2);
+    }
+  } catch { /* no sound is fine */ }
+}
+function showStep(k, t = performance.now()) {
+  const s = growing.s, e = s.built[k];
+  if (view) dispose(view.scene);
+  view = growFor(s, k, growing.frame);
+  growing.k = k;
+  growing.from = t;
+  const cap = $("stepcap");
+  cap.hidden = false;
+  cap.replaceChildren(h("span", { class: "n" }, `${k + 1} of ${s.built.length}`), " ", h("span", { class: "t" }, titleOf(e.op)),
+    h("span", { class: "w" }, k ? `by ${whoText(e.did)}` : `${e.side} m across, by ${whoText(e.did)}`));
+  for (const [i, li] of [...$("stands").children].entries()) li.classList.toggle("now", i === k);
+  const li = $("stands").children[k], list = $("stands");
+  if (li) list.scrollTop = li.offsetTop - list.offsetTop - list.clientHeight / 3;
+  pluck(k, isMod(e.op));
+}
+function startGrowing() {
+  if (!current || current.built.length < 2) return;
+  try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { audio = null; }
+  spinning = false;
+  showSketch = false;
+  paint(); // the finished building, for its framing
+  growing = { s: current, k: 0, from: 0, frame: { centre: view.centre, radius: view.radius, tilt: view.tilt } };
+  $("grow").textContent = "■ Stop";
+  showStep(0);
+}
+function stopGrowing() {
+  if (!growing) return;
+  growing = null;
+  $("stepcap").hidden = true;
+  $("grow").textContent = "▶ Watch it grow";
+  paint();
+}
 
 // Thumbnails: a second, small renderer whose pictures become images.
 let thumbs = null;
@@ -190,6 +299,7 @@ function makers(s) {
 }
 
 function select(s, { scroll = false } = {}) {
+  if (growing) { growing = null; $("stepcap").hidden = true; $("grow").textContent = "▶ Watch it grow"; }
   current = s;
   showSketch = !s.built.length; // what stands first; a sketch on its own when nothing stands yet
   history.replaceState(null, "", `#${s.root.key}`);
@@ -210,6 +320,8 @@ function paint() {
     ` · ${ppl.length} ${ppl.length === 1 ? "maker" : "makers"} · last tended ${ago(lastTouched(s))}`);
   canvas.setAttribute("aria-label", `${headline(s)}, at ${whereOf(s.root)}, turning slowly${showSketch && s.sketches.length ? ", with a sketch over it in lavender" : ""}`);
   $("visit").href = `/?lat=${c.lat.toFixed(5)}&lon=${c.lon.toFixed(5)}&alt=60`;
+  $("grow").hidden = s.built.length < 2;
+  for (const li of $("stands").children) li.classList.remove("now");
   const g = $("ghost");
   g.hidden = !s.sketches.length || !s.built.length;
   g.textContent = showSketch ? "Only what stands" : "Show the sketch";
@@ -244,7 +356,8 @@ function linkedTitle(op) {
   return src?.url ? h("a", { class: "t", href: src.url, target: "_blank", rel: "noopener" }, titleOf(op)) : h("span", { class: "t" }, titleOf(op));
 }
 
-$("ghost").addEventListener("click", () => { showSketch = !showSketch; paint(); });
+$("ghost").addEventListener("click", () => { if (growing) { growing = null; $("stepcap").hidden = true; $("grow").textContent = "▶ Watch it grow"; } showSketch = !showSketch; paint(); });
+$("grow").addEventListener("click", () => (growing ? stopGrowing() : startGrowing()));
 $("when").addEventListener("input", () => {
   heavens = Number($("when").value);
   spinning = false;

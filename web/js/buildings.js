@@ -90,10 +90,12 @@ const open = (ring) => (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring
  * y the world's height. ground(x, z) gives the terrain there. Features in `base` (a Set of their JSON) are drawn solid,
  * others as ghosts; stakes are solid when `staked` is "standing". Returns { solid, ghost } (Tris).
  */
-export function planTriangles(plan, { side, south = false, ground, base = null, staked = "ghost" }) {
-  const solid = new Tris(), ghost = new Tris();
-  const bucket = (f) => (!base || base.has(JSON.stringify(f)) ? solid : ghost);
-  const mark = (tag) => { solid.at = tag; ghost.at = tag; };
+export function planTriangles(plan, { side, south = false, ground, base = null, known = null, taller = null, staked = "ghost" }) {
+  const solid = new Tris(), ghost = new Tris(), changed = new Tris(), altered = new Tris();
+  // known: ids of features that were there before. One of those that differs from base goes to `changed` if it's
+  // among `taller` (it grew), and otherwise to `altered` (same height, something about it new), not to `ghost`.
+  const bucket = (f) => (!base || base.has(JSON.stringify(f)) ? solid : taller?.has(f.id) ? changed : known?.has(f.id) ? altered : ghost);
+  const mark = (tag) => { solid.at = tag; ghost.at = tag; changed.at = tag; altered.at = tag; };
   const xz = (p) => { const x = p.lng * M_PER_DEG, n = p.lat * M_PER_DEG; return [x, -(south ? side - n : n)]; };
   const g = (x, z) => Math.max(0, ground(x, z));
 
@@ -206,7 +208,7 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
   }
 
   // Trees: a trunk and a crown, shaped by their form (an umbrella spreads, an avenue tree stands tall).
-  const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed().attributes.position.array;
+  const ico = new THREE.IcosahedronGeometry(1, 0).attributes.position.array;
   for (const [ti, t] of (plan.trees || []).entries()) {
     mark(TREE + ti);
     const out = bucket(t), [x, z] = xz(t.location), y = g(x, z), h = Math.min(Math.max(t.height_m, 2), 30), r = Math.min(Math.max(t.crown_radius_m, 0.8), 10);
@@ -246,7 +248,21 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
       }
     }
   }
-  return { solid, ghost };
+  return { solid, ghost, changed, altered };
+}
+
+/** A triangle's corners rounded to the centimetre, in a fixed order: the same triangle gives the same key. */
+function triKey(t, i) {
+  const v = [];
+  for (let j = 0; j < 3; j++) v.push(Math.round(t.pos[i + j * 3] * 100) + "," + Math.round(t.pos[i + j * 3 + 1] * 100) + "," + Math.round(t.pos[i + j * 3 + 2] * 100));
+  return v.sort().join("|");
+}
+
+/** Copy triangle number i/9 of `from` onto the end of `to`. */
+function copyTri(from, i, to) {
+  to.pos.push(...from.pos.slice(i, i + 9));
+  to.col.push(...from.col.slice(i, i + 9));
+  to.tag.push(...from.tag.slice(i / 3, i / 3 + 3));
 }
 
 /** The set a plan's features are compared against: what's drawn solid when another plan is drawn over it. */
@@ -262,8 +278,11 @@ function tint(t) {
   return t;
 }
 /** Two buckets as one, each vertex flagged with which it came from (gh 0 or 1). */
-function join(a, b) {
-  return { pos: [...a.pos, ...b.pos], col: [...a.col, ...b.col], tag: [...a.tag, ...b.tag], gh: [...a.tag.map(() => 0), ...b.tag.map(() => 1)] };
+function join(...parts) {
+  return {
+    pos: parts.flatMap((p) => p.pos), col: parts.flatMap((p) => p.col), tag: parts.flatMap((p) => p.tag),
+    gh: parts.flatMap((p, i) => p.tag.map(() => i)),
+  };
 }
 /** The vertices flagged gh (whole triangles: a triangle's three vertices share a flag). */
 function pick(t, gh) {
@@ -300,6 +319,50 @@ export function siteTriangles(site, ground) {
   return out;
 }
 
+/**
+ * Watching a building grow: between what stood before and what stands after (each { plan, mods }; before's plan null
+ * for nothing yet), `base` is what carries on unchanged ({ solid, crystal, astral }); `rise` is what's new, to be drawn
+ * rising from the ground (at `floor`); and `grow` is the buildings that got taller, to be drawn growing from their
+ * old height (from: the old height over the new, about the ground). Of a building that changed without growing, the
+ * triangles it had before carry on and only its new ones rise. An impossible thing changes the whole building, so
+ * then all of it rises.
+ */
+export function growthTriangles(root, before, after, ground) {
+  const side = root.side, opts = { side, south: root.latE6 < 0, ground }, floor = Math.max(0, ground(side / 2, -side / 2));
+  const none = { solid: null, crystal: null, from: 1 };
+  if (!before?.plan || !sameMods(before.mods, after.mods)) {
+    const m = modulate(planTriangles(after.plan, { ...opts, staked: "standing" }).solid, after.mods ?? [], { side, floor });
+    return { floor, base: { solid: null, crystal: null, astral: [] }, rise: { solid: m.main, crystal: m.crystal, astral: m.astral }, grow: none };
+  }
+  const ids = (plan) => new Set(["buildings", "open_space", "streets", "trees"].flatMap((k) => (plan[k] || []).map((f) => f.id)).filter((x) => x != null));
+  // A building that got taller grows from its old height to its new one; the tallest one sets how far.
+  const was = new Map((before.plan.buildings || []).map((b) => [b.id, b.height_m]));
+  const grew = (after.plan.buildings || []).filter((b) => was.has(b.id) && b.height_m > was.get(b.id) * 1.02);
+  const top = (hs) => Math.max(0, ...hs);
+  const from = grew.length ? Math.min(1, Math.max(0.05, top(grew.map((b) => was.get(b.id))) / (top(grew.map((b) => b.height_m)) || 1))) : 1;
+  const t = planTriangles(after.plan, {
+    ...opts, base: featureSet(before.plan), known: ids(before.plan), taller: new Set(grew.map((b) => b.id)), staked: "standing",
+  });
+  // Something that changed without growing (a roof, arcades, windows): what it had before stays put, and only what's
+  // new about it rises.
+  if (!t.altered.empty) {
+    const had = new Set(), old = planTriangles(before.plan, { ...opts, staked: "standing" }).solid;
+    for (let i = 0; i < old.pos.length; i += 9) had.add(triKey(old, i));
+    for (let i = 0; i < t.altered.pos.length; i += 9) copyTri(t.altered, i, had.has(triKey(t.altered, i)) ? t.solid : t.ghost);
+  }
+  const m = modulate(join(t.solid, t.ghost, t.changed), after.mods ?? [], { side, floor });
+  return {
+    floor,
+    base: { solid: pick(m.main, 0), crystal: pick(m.crystal, 0), astral: m.astral },
+    rise: { solid: pick(m.main, 1), crystal: pick(m.crystal, 1), astral: [] },
+    grow: { solid: pick(m.main, 2), crystal: pick(m.crystal, 2), from },
+  };
+}
+/** Ease out, for rising: fast, then settling. */
+export const riseEase = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+const RISE_MS = 1600;
+const STILL = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches; // nothing rises
+
 export function buildBuildings(scene) {
   const group = new THREE.Group();
   scene.add(group);
@@ -314,9 +377,15 @@ export function buildBuildings(scene) {
   let hullsAt = 0;
   let version = 0;
 
-  function mesh(site, world) {
+  /** A site's meshes. prev: what was drawn there before; if what stands has grown since, the new parts rise. */
+  function mesh(site, world, prev = null) {
     const lat = site.root.latE6 / 1e6, lon = site.root.lonE6 / 1e6, sw = world.frame.toLocal(lat, lon);
-    const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles(site, (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z));
+    const ground = (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z);
+    if (!STILL && prev?.stands && site.stands && prev.stands !== site.stands) {
+      const g = growthTriangles(site.root, { plan: prev.stands, mods: prev.standsMods }, { plan: site.stands, mods: site.standsMods }, ground);
+      if (!isEmpty(g.rise.solid) || !isEmpty(g.rise.crystal) || g.rise.astral.length || g.grow.from < 0.98) return rising(site, world, sw, g);
+    }
+    const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles(site, ground);
     const root = new THREE.Group();
     root.position.set(sw.x, 0, sw.z);
     root.userData.site = site.key;
@@ -330,12 +399,52 @@ export function buildBuildings(scene) {
     group.add(root);
     return out;
   }
+  /** What stood, still; what's new, rising from the ground over a second and a half. Then update() draws it whole. */
+  function rising(site, world, sw, g) {
+    const root = new THREE.Group();
+    root.position.set(sw.x, 0, sw.z);
+    root.userData.site = site.key;
+    const side = site.root.side, out = { site, root, x: sw.x + side / 2, z: sw.z - side / 2, solid: null, ghost: null, crystal: null, hulls: [], world, riseFrom: performance.now(), parts: [] };
+    out.clearing = site.stands?.buildings?.length ? { x0: sw.x - 2, x1: sw.x + side + 2, z0: sw.z - side - 2, z1: sw.z + 2 } : null;
+    const riser = new THREE.Group(), grower = new THREE.Group();
+    riser.position.y = g.floor;
+    riser.scale.y = 0.001;
+    grower.position.y = g.floor;
+    grower.scale.y = g.grow.from;
+    out.riser = riser;
+    out.grower = grower;
+    out.growFrom = g.grow.from;
+    const add = (parent, tris, mat, order, lift = 0) => {
+      if (isEmpty(tris)) return;
+      const geo = geometryOf(tris);
+      if (lift) geo.translate(0, -lift, 0);
+      const m = new THREE.Mesh(geo, mat);
+      m.frustumCulled = false;
+      m.renderOrder = order;
+      parent.add(m);
+      out.parts.push(m);
+    };
+    add(root, g.base.solid, solidMat, 0);
+    add(root, g.base.crystal, crystalMat, 3);
+    add(riser, g.rise.solid, solidMat, 0, g.floor);
+    add(riser, g.rise.crystal, crystalMat, 3, g.floor);
+    add(grower, g.grow.solid, solidMat, 0, g.floor);
+    add(grower, g.grow.crystal, crystalMat, 3, g.floor);
+    const now = Date.now() / 1000;
+    for (const a of g.base.astral) { const m = hullObject(a, now, crystalMat, edgeMat); out.hulls.push(m); root.add(m); }
+    for (const a of g.rise.astral) { const m = hullObject({ ...a, centre: [a.centre[0], a.centre[1] - g.floor, a.centre[2]] }, now, crystalMat, edgeMat); out.hulls.push(m); riser.add(m); }
+    root.add(riser, grower);
+    layerTransparent(root);
+    group.add(root);
+    return out;
+  }
   function dispose(e) {
     group.remove(e.root);
     e.solid?.geometry.dispose();
     e.ghost?.geometry.dispose();
     e.crystal?.geometry.dispose();
     for (const m of e.hulls) disposeHull(m);
+    for (const m of e.parts ?? []) m.geometry.dispose();
   }
 
   return {
@@ -351,7 +460,7 @@ export function buildBuildings(scene) {
         const e = live.get(s.key);
         if (e && e.site.sig === s.sig) { e.site = s; continue; }
         if (e) dispose(e);
-        live.set(s.key, mesh(s, world));
+        live.set(s.key, mesh(s, world, e?.site));
         version++;
       }
       for (const [k, e] of live) if (!keep.has(k)) { dispose(e); live.delete(k); version++; }
@@ -367,6 +476,14 @@ export function buildBuildings(scene) {
     get version() { return version; },
     update(t) {
       ghostMat.opacity = 0.34 + 0.1 * Math.sin(t * 1.6);
+      // Rising: the new parts grow up out of the ground, then the site is drawn whole again.
+      for (const [k, e] of live) {
+        if (!e.riser) continue;
+        const f = (performance.now() - e.riseFrom) / RISE_MS;
+        e.riser.scale.y = Math.max(0.001, riseEase(f));
+        e.grower.scale.y = e.growFrom + (1 - e.growFrom) * riseEase(f);
+        if (f >= 1) { dispose(e); live.set(k, mesh(e.site, e.world)); }
+      }
       crystalMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 0.9);
       // The Hulls bob, and every minute turn to where the sky has gone (slowly: the Moon moves half a degree an hour).
       const turn = Date.now() - hullsAt > 60000;

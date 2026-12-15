@@ -1914,6 +1914,16 @@ maker affirms it. That's your research-watch rule, "only trust independent agree
     a modulator moves each part as a whole. A sketch that adds an impossible thing shows all of itself, bent, as a
     ghost over what stands; otherwise the ghost shows only what changed, as before. The propose sheet lists them
     under "Impossible things". The page looks from lower down at a building that floats or hangs.
+- **Watch it grow (12-15).** The second of Jason's picks. On the buildings page, "▶ Watch it grow" replays what stands
+  one move at a time, from the stakes to the last pattern: each step's caption names the pattern and its maker, the
+  list below follows along, and a soft note plays (three together for an impossible thing). In the game, when what
+  stands changes (you ratify, or a mutual's move arrives), what's new rises out of the ground instead of appearing.
+  - **What moves** (`growthTriangles` in `buildings.js`, tested in Node): what carries on unchanged stays put; a new
+    feature rises from the ground; a building that got taller grows from its old height; and of one that changed
+    without growing (a roof, arcades, windows), the triangles it had before stay and only the new ones rise, so a
+    roof comes up out of its walls. A pattern that changes nothing you can see moves nothing. An impossible thing
+    changes the whole space, so the whole building rises again.
+  - With reduced motion, nothing rises, and the page steps through more slowly.
 - **Not done yet**: building together live over Jetstream; renewing your own sketches; ratifying part of a sketch;
   a list of sites anywhere (like the cairns list). Whether every browser grows byte-identical plans is
   **(unverified)**: tested in Node and headless Chromium only. One engine oddity, untouched: Four-Story Limit can run
