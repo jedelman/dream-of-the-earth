@@ -232,7 +232,7 @@ async function load() {
   if (!sites.length) {
     status.textContent = "";
     $("list").replaceChildren(h("li", { class: "empty" },
-      "Nobody has shared a building yet. In the game, open the menu, choose Build here, and under Who sees it, choose Everyone. ",
+      "Nobody has shared a building yet. To share one, sign in to the game with Bluesky, open the menu under your @handle, choose Build here, and under Who sees it, choose Everyone. ",
       h("a", { href: "/" }, "Go to the Earth.")));
     return;
   }

@@ -68,7 +68,7 @@ export function buildMaker(hooks) {
       h("p", {}, "See what your Bluesky mutuals left in the dream, and leave cairns of your own."),
       h("form", { onsubmit: (e) => { e.preventDefault(); busy(go, msg, () => hooks.signIn(input.value)); } }, input, h("div", { class: "row" }, go, look)),
       msg,
-      h("p", { class: "small" }, "Signing in lets the game write to your Bluesky repo: the cairns you leave; your creature and what you carry (one record each, so they follow you to any device); pigeons you send to mutuals (soon); your creature's current plan (one record, overwritten, so your mutuals can see you fly; you can turn it off); and the building moves you propose and ratify. It also reads your mute list, so muted accounts stay out of your world. Records are public on the network; the game only shows mutuals'. Just look only reads."));
+      h("p", { class: "small" }, "Signing in lets the game write to your Bluesky repo: the cairns you leave; your creature and what you carry (one record each, so they follow you to any device); pigeons you send to mutuals (soon); your creature's current plan (one record, overwritten, so your mutuals can see you fly; you can turn it off); and the building moves you propose and ratify. It also reads your mute list, so muted accounts stay out of your world. Records are public on the network; the game only shows mutuals', except on building sites staked for everyone. Just look only reads."));
   }
   function menuSheet() {
     const msg = h("p", { class: "msg", role: "status" });
