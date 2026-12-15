@@ -41,7 +41,14 @@ export const OPS = [
   "p160_building_edge", "p34_interchange", "p87_individually_owned_shops", "p9_scattered_work", "p161_sunny_place",
   "p126_something_roughly_in_the_middle", "p172_garden_growing_wild", "p64_pools_and_streams", "p171_tree_places",
 ];
-const OP_SET = new Set(OPS);
+/**
+ * Impossible things (Jason, 12-15: "Getting weird with the patterns using spatial modulators! Doing stuff that's
+ * physically impossible!"): moves like any pattern, but street-smarts never sees them. They bend the space a building
+ * is drawn in (modulators.js), each from its seed alone, and always target the whole site.
+ */
+export const MODS = ["m_levitate", "m_twist", "m_hang", "m_crystal", "m_astral"];
+export const isMod = (op) => MODS.includes(op);
+const OP_SET = new Set([...OPS, ...MODS]);
 export const SITE = "site"; // the op of a site's first move
 export const SITE_ID = "SITE"; // the site's one parcel in a fresh plan
 export const SIDE_MIN = 80, SIDE_MAX = 240, SIDE_DEFAULT = 120; // metres; smaller sites can't hold two blocks
@@ -106,7 +113,7 @@ function parseEntry(x, isRoot) {
     if (x.public) e.public = true;
     return e;
   }
-  if (!OP_SET.has(x.op) || typeof x.target !== "string" || !TARGET_RE.test(x.target)) return null;
+  if (!OP_SET.has(x.op) || typeof x.target !== "string" || !TARGET_RE.test(x.target) || (isMod(x.op) && x.target !== "*")) return null;
   return { uri: x.uri, did: at.did, op: x.op, target: x.target, seed: x.seed };
 }
 /** What a record carries of an entry (the did is in its uri). */
@@ -161,7 +168,7 @@ export function makeSite({ lat, lon, side = SIDE_DEFAULT, seed, everyone = false
 /** A move on a site: `chain` is the entries it builds on, root first (as from a parsed record's `chain`). */
 export function makeMove({ chain, op, target = "*", seed, now = new Date() }) {
   if (!chain.length || chain.length >= CHAIN_MAX) throw new Error("a move needs a site under it, and room in the chain");
-  if (!OP_SET.has(op) || !TARGET_RE.test(target)) throw new Error(`not a pattern: ${op} @ ${target}`);
+  if (!OP_SET.has(op) || !TARGET_RE.test(target) || (isMod(op) && target !== "*")) throw new Error(`not a pattern: ${op} @ ${target}`);
   return {
     $type: MOVE, world: WORLD_URL, place: placeOfSite(chain[0]), site: chain[0].uri, ...publicOf(chain),
     op, target, seed: seed >>> 0, chain: chain.map(entryOf), createdAt: now.toISOString(),

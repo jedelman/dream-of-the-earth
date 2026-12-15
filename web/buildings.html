@@ -40,6 +40,11 @@
   .about li .t { color: var(--ink); }
   .about li .w { display: block; padding-left: 2.2em; opacity: .7; font-size: 11px; }
   .about li.sketch .t { color: var(--lav); }
+  .heavens p { margin: 0 0 6px; font-size: 12px; opacity: .85; }
+  .heavens .hw { display: block; margin-bottom: 4px; }
+  .heavens label { display: block; font-size: 11px; opacity: .7; margin-top: 6px; }
+  .heavens input[type=range] { width: 100%; accent-color: var(--lav); margin: 4px 0 0; }
+  .heavens .row { margin: 4px 0 0; }
   #msg { font-size: 12px; color: var(--lav); margin: 0; min-height: 1em; overflow-wrap: anywhere; }
 
   .cards { list-style: none; margin: 16px 0 28px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -83,6 +88,13 @@
         <button id="ghost" type="button" hidden></button>
       </div>
       <p id="msg" role="status"></p>
+      <div id="heavens" class="heavens" hidden>
+        <h3>The Hull of the Heavens</h3>
+        <p id="hullwords"></p>
+        <label for="when">Turn the sky</label>
+        <input id="when" type="range" min="-365" max="365" step="1" value="0">
+        <div class="row"><span id="whenText" class="meta">The sky now.</span><button id="spin" type="button">▶ A year in a minute</button><button id="now" type="button">Now</button></div>
+      </div>
       <h3>What stands</h3>
       <ol id="stands"></ol>
       <h3 id="sketchesH">Sketches</h3>
@@ -94,7 +106,7 @@
 </main>
 <footer class="wrap">
   <p>Every building here is records in its makers' own Bluesky repos, found through the Constellation backlink index and read live. This page stores nothing. People whose accounts Bluesky's moderation hides aren't shown, and neither is anything built on their moves.</p>
-  <p>Patterns: street-smarts (Jason Edelman, MIT), after Christopher Alexander, Sara Ishikawa, Murray Silverstein et al., <i>A Pattern Language</i> (Oxford University Press, 1977). Drawn with three.js (MIT).</p>
+  <p>Patterns: street-smarts (Jason Edelman, MIT), after Christopher Alexander, Sara Ishikawa, Murray Silverstein et al., <i>A Pattern Language</i> (Oxford University Press, 1977). Drawn with three.js (MIT). The Hull of the Heavens turns by the game's own sky clock: JPL's approximate planetary elements and the Astronomical Almanac's low-precision Moon.</p>
 </footer>
 <script type="module" src="/js/gallery.js"></script>
 </body>

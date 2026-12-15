@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { initSync, subdivide_parcel, list_operators } from "../web/vendor/street-smarts/street_smarts_web.js";
 import { makePlanner, fingerprint, titleOf } from "../web/js/plan.js";
-import { makeSite, makeMove, parseMove, chainKeys, moveUri, OPS, SITE, SITE_ID } from "../web/js/builds.js";
+import { makeSite, makeMove, parseMove, chainKeys, moveUri, OPS, MODS, SITE, SITE_ID } from "../web/js/builds.js";
 
 initSync({ module: fs.readFileSync(new URL("../web/vendor/street-smarts/street_smarts_web_bg.wasm", import.meta.url)) });
 const engine = { subdivide_parcel, list_operators };
@@ -92,4 +92,21 @@ test("patterns have short names for people", () => {
   const planner = makePlanner(engine);
   for (const op of OPS) assert.ok(planner.info(op)?.title, op);
   assert.equal(planner.info(SITE), undefined);
+});
+
+test("impossible moves leave the plan alone and gather as mods, in order; each is offered once", () => {
+  const planner = makePlanner(engine), { chain } = build(planner);
+  const twisted = parseMove(makeMove({ chain, op: "m_twist", seed: 5, now: NOW }), moveUri(KIN, tid()), NOW_S).chain;
+  const both = parseMove(makeMove({ chain: twisted, op: "m_crystal", seed: 6, now: NOW }), moveUri(JASON, tid()), NOW_S).chain;
+  const plain = planner.grow(chain, chainKeys(chain)), grown = makePlanner(engine).grow(both, chainKeys(both));
+  assert.equal(grown.json, plain.json);
+  assert.deepEqual(grown.mods, [{ op: "m_twist", seed: 5 }, { op: "m_crystal", seed: 6 }]);
+  assert.ok(grown.steps.slice(-2).every((s) => s.ok));
+  assert.deepEqual(plain.mods, []);
+  // A pattern after an impossible move still grows, and keeps the mods.
+  const more = parseMove(makeMove({ chain: twisted, op: "p118_roof_garden", seed: 9, now: NOW }), moveUri(JASON, tid()), NOW_S).chain;
+  assert.deepEqual(planner.grow(more, chainKeys(more)).mods, [{ op: "m_twist", seed: 5 }]);
+  const offered = planner.options(grown).filter((o) => MODS.includes(o.op)).map((o) => o.op);
+  assert.deepEqual(offered, MODS.filter((op) => op !== "m_twist" && op !== "m_crystal"));
+  assert.ok(planner.info("m_astral").impossible);
 });

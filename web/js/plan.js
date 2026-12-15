@@ -2,7 +2,8 @@
 // engine (vendored as WebAssembly, web/vendor/street-smarts/), and the same chain grows the same plan on every phone, so
 // a building travels as its moves, never as geometry. Plans are drawn north-up in a sandbox square at (0°, 0°), where a
 // degree is 111,320 m both ways; buildings.js places that square at the site. Pure apart from the engine it is given.
-import { SITE, SITE_ID, OPS } from "./builds.js";
+import { SITE, SITE_ID, OPS, MODS, isMod } from "./builds.js";
+import { MOD_INFO } from "./modulators.js";
 
 export const M_PER_DEG = 111320;
 const CACHE = 48; // grown plans kept, by key
@@ -35,6 +36,7 @@ export function titleOf(op, display = "") {
 export function makePlanner(engine) {
   const listed = JSON.parse(engine.list_operators());
   const info = new Map(listed.map((o) => [o.name, { title: titleOf(o.name, o.source?.display), about: o.description, source: o.source }]));
+  for (const op of MODS) info.set(op, { ...MOD_INFO[op], impossible: true });
   const cache = new Map(); // key -> { json, plan, steps }
 
   const remember = (key, v) => {
@@ -55,7 +57,8 @@ export function makePlanner(engine) {
 
   /**
    * Grows a chain (parsed entries, root first) with its keys (builds.chainKeys). A move that can't run on what's below
-   * it changes nothing and says why, the same way on every phone. Returns { plan, json, steps: [{ key, op, ok, why }] }.
+   * it changes nothing and says why, the same way on every phone. An impossible move (a modulator) leaves the plan as it
+   * is and joins `mods`, which the drawing applies. Returns { plan, json, mods: [{ op, seed }], steps: [{ key, op, ok, why }] }.
    */
   function grow(chain, keys) {
     if (!chain.length || chain[0].op !== SITE) throw new Error("a plan grows from a site");
@@ -66,14 +69,20 @@ export function makePlanner(engine) {
     }
     if (!at) {
       const plan = freshPlan(chain[0].side), json = JSON.stringify(plan);
-      at = { json, plan, steps: [{ key: keys[0], op: SITE, ok: true }] };
+      at = { json, plan, mods: [], steps: [{ key: keys[0], op: SITE, ok: true }] };
       remember(keys[0], at);
       from = 1;
     }
     for (let i = from; i < chain.length; i++) {
-      const e = chain[i], r = apply(at.json, e.op, e.target, e.seed);
+      const e = chain[i];
+      if (isMod(e.op)) {
+        at = { json: at.json, plan: at.plan, mods: [...at.mods, { op: e.op, seed: e.seed }], steps: [...at.steps, { key: keys[i], op: e.op, ok: true }] };
+        remember(keys[i], at);
+        continue;
+      }
+      const r = apply(at.json, e.op, e.target, e.seed);
       const step = r.error ? { key: keys[i], op: e.op, ok: false, why: r.error } : { key: keys[i], op: e.op, ok: true };
-      at = r.error ? { json: at.json, plan: at.plan, steps: [...at.steps, step] } : { json: r.json, plan: r.plan, steps: [...at.steps, step] };
+      at = r.error ? { ...at, steps: [...at.steps, step] } : { json: r.json, plan: r.plan, mods: at.mods, steps: [...at.steps, step] };
       remember(keys[i], at);
     }
     return at;
@@ -90,16 +99,17 @@ export function makePlanner(engine) {
 
   /**
    * The patterns that would change this plan, each at the first target where it does: what a player may propose next.
-   * A pattern that runs but changes nothing isn't offered.
+   * A pattern that runs but changes nothing isn't offered. Then the impossible things not yet done here, each once.
    */
   function options(grown) {
-    const out = [];
+    const out = [], done = new Set(grown.mods.map((m) => m.op));
     for (const op of OPS) {
       for (const target of targetsFor(grown.plan)) {
         const r = apply(grown.json, op, target, 1);
         if (!r.error && r.json !== grown.json) { out.push({ op, target, ...info.get(op) }); break; }
       }
     }
+    for (const op of MODS) if (!done.has(op)) out.push({ op, target: "*", ...info.get(op) });
     return out;
   }
 

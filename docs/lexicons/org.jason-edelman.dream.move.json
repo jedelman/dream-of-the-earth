@@ -80,9 +80,14 @@
               "p126_something_roughly_in_the_middle",
               "p172_garden_growing_wild",
               "p64_pools_and_streams",
-              "p171_tree_places"
+              "p171_tree_places",
+              "m_levitate",
+              "m_twist",
+              "m_hang",
+              "m_crystal",
+              "m_astral"
             ],
-            "description": "'site' to stake one, or the pattern this move applies."
+            "description": "'site' to stake one, or the pattern this move applies. Ops starting m_ are impossible things (modulators): street-smarts never runs them; they bend the space the building is drawn in, from their seed alone, and always target \"*\"."
           },
           "target": {
             "type": "string",

@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { curved } from "./curvature.js";
 import { layerTransparent } from "./skyshader.js";
 import { M_PER_DEG } from "./plan.js";
+import { modulate, sameMods, astralShape, TREE, GROUND, STAKES, PLINTH } from "./modulators.js";
 
 const MAX_SITES = 12; // drawn at once
 const MAX_OPENINGS = 900; // per building
@@ -26,19 +27,58 @@ function shade(s) {
   return ((h >>> 0) % 1000) / 1000;
 }
 
-/** Triangles, coloured per vertex, collected into one of two buckets. */
+/** Triangles { pos, col } as a three.js geometry. */
+export function geometryOf(t) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(t.pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(t.col, 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+const isEmpty = (t) => !t || t.pos.length === 0;
+
+/**
+ * A Hull of the Heavens (a from siteTriangles' astral list) as the sky turns it at time t: the crystal hull, with the
+ * polytope's own edges glowing inside it. Turn it later with turnHull.
+ */
+export function hullObject(a, t, mat, lineMat) {
+  const m = new THREE.Mesh(new THREE.BufferGeometry(), mat), lines = new THREE.LineSegments(new THREE.BufferGeometry(), lineMat);
+  m.add(lines);
+  m.position.set(...a.centre);
+  m.renderOrder = 3;
+  lines.renderOrder = 3;
+  m.frustumCulled = false;
+  lines.frustumCulled = false;
+  m.userData.hull = a;
+  turnHull(m, t);
+  return m;
+}
+export function turnHull(m, t) {
+  const a = m.userData.hull, shape = astralShape(a.seed, t, a.size), lines = m.children[0];
+  m.geometry.dispose();
+  m.geometry = geometryOf(shape);
+  lines.geometry.dispose();
+  lines.geometry = new THREE.BufferGeometry();
+  lines.geometry.setAttribute("position", new THREE.Float32BufferAttribute(shape.lines, 3));
+  lines.geometry.setAttribute("color", new THREE.Float32BufferAttribute(shape.lineCol, 3));
+}
+export function disposeHull(m) { m.geometry.dispose(); m.children[0].geometry.dispose(); }
+
+/**
+ * Triangles, coloured per vertex, collected into one of two buckets. Each vertex also carries a tag saying what it
+ * belongs to (a building's index, TREE + a tree's, GROUND, STAKES), so the modulators can bend each part as a whole.
+ */
 class Tris {
-  constructor() { this.pos = []; this.col = []; }
-  tri(a, b, c, color) { this.pos.push(...a, ...b, ...c); for (let k = 0; k < 3; k++) this.col.push(...color); }
+  constructor() { this.pos = []; this.col = []; this.tag = []; this.at = GROUND; }
+  tri(a, b, c, color) { this.pos.push(...a, ...b, ...c); for (let k = 0; k < 3; k++) { this.col.push(...color); this.tag.push(this.at); } }
   quad(a, b, c, d, color) { this.tri(a, b, c, color); this.tri(a, c, d, color); }
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    return g;
+  /** A quad lying on the ground, wound to face up whichever way its corners came (so shadows fall on it right). */
+  flat(a, b, c, d, color) {
+    const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    if (up >= 0) this.quad(a, b, c, d, color); else this.quad(a, d, c, b, color);
   }
+  geometry() { return geometryOf(this); }
   get empty() { return this.pos.length === 0; }
 }
 
@@ -53,6 +93,7 @@ const open = (ring) => (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring
 export function planTriangles(plan, { side, south = false, ground, base = null, staked = "ghost" }) {
   const solid = new Tris(), ghost = new Tris();
   const bucket = (f) => (!base || base.has(JSON.stringify(f)) ? solid : ghost);
+  const mark = (tag) => { solid.at = tag; ghost.at = tag; };
   const xz = (p) => { const x = p.lng * M_PER_DEG, n = p.lat * M_PER_DEG; return [x, -(south ? side - n : n)]; };
   const g = (x, z) => Math.max(0, ground(x, z));
 
@@ -95,12 +136,15 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
     slab(out, ring, holes, eave, top, COLORS.wallHigh, form.occupiable ? COLORS.garden : form.shape === "flat" ? COLORS.roofFlat : COLORS.roof);
   }
 
-  for (const b of plan.buildings || []) {
+  for (const [bi, b] of (plan.buildings || []).entries()) {
+    mark(bi);
     const out = bucket(b), outer = open(b.polygon.outer.map(xz)), holes = (b.polygon.holes || []).map((h) => open(h.map(xz)));
     if (outer.length < 3) continue;
     const gs = outer.map(([x, z]) => g(x, z)), base0 = Math.max(...gs), low = Math.min(...gs) - 0.6;
     const eave = base0 + (b.roof?.eave_height_m ?? b.height_m);
+    mark(PLINTH);
     slab(out, outer, holes, low, () => base0 + 0.4, COLORS.plinth, COLORS.plinth);
+    mark(bi);
     slab(out, outer, holes, base0 + 0.4, () => eave, COLORS.wall, COLORS.roofFlat);
     if (b.roof_segments?.length) for (const s of b.roof_segments) roof(out, open(s.footprint.outer.map(xz)), (s.footprint.holes || []).map((h) => open(h.map(xz))), s.form, base0);
     else if (b.roof) roof(out, outer, holes, b.roof, base0);
@@ -135,6 +179,7 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
   }
 
   // The ground: squares, commons and pockets as patches, streets as ribbons, each just above the terrain.
+  mark(GROUND);
   for (const o of plan.open_space || []) {
     const out = bucket(o), ring = open(o.polygon.outer.map(xz));
     if (ring.length < 3) continue;
@@ -155,14 +200,15 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
       for (let k = 0; k < steps; k++) {
         const p = [ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps], q = [ax + ((bx - ax) * (k + 1)) / steps, az + ((bz - az) * (k + 1)) / steps];
         const v = (x, z) => [x, g(x, z) + 0.2, z];
-        out.quad(v(p[0] - nx, p[1] - nz), v(q[0] - nx, q[1] - nz), v(q[0] + nx, q[1] + nz), v(p[0] + nx, p[1] + nz), COLORS.street);
+        out.flat(v(p[0] - nx, p[1] - nz), v(q[0] - nx, q[1] - nz), v(q[0] + nx, q[1] + nz), v(p[0] + nx, p[1] + nz), COLORS.street);
       }
     }
   }
 
   // Trees: a trunk and a crown, shaped by their form (an umbrella spreads, an avenue tree stands tall).
   const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed().attributes.position.array;
-  for (const t of plan.trees || []) {
+  for (const [ti, t] of (plan.trees || []).entries()) {
+    mark(TREE + ti);
     const out = bucket(t), [x, z] = xz(t.location), y = g(x, z), h = Math.min(Math.max(t.height_m, 2), 30), r = Math.min(Math.max(t.crown_radius_m, 0.8), 10);
     const [sx, sy] = t.form === "umbrella" ? [1.15, 0.5] : t.form === "avenue" ? [0.8, 1.15] : t.form === "square" ? [1, 0.85] : [0.95, 1];
     const tw = 0.15 + h * 0.015, cy = h - r * sy;
@@ -179,6 +225,7 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
 
   // Stakes at the corners, a rope between them and a worn band inside it: the site itself, visible from afar.
   if (staked) {
+    mark(STAKES);
     const out = staked === "standing" ? solid : ghost, corners = [[0, 0], [side, 0], [side, side], [0, side]].map(([e, n]) => [e, -(south ? side - n : n)]);
     for (const [x, z] of corners) {
       const y = g(x, z), s = 0.25;
@@ -195,7 +242,7 @@ export function planTriangles(plan, { side, south = false, ground, base = null, 
         const inP = [p[0] + Math.sign(cx - p[0]) * 2 * (ax === bx ? 1 : 0), p[1] + Math.sign(cz - p[1]) * 2 * (az === bz ? 1 : 0)];
         const inQ = [q[0] + Math.sign(cx - q[0]) * 2 * (ax === bx ? 1 : 0), q[1] + Math.sign(cz - q[1]) * 2 * (az === bz ? 1 : 0)];
         const v = (x, z) => [x, g(x, z) + 0.1, z];
-        out.quad(v(...p), v(...q), v(...inQ), v(...inP), COLORS.rope);
+        out.flat(v(...p), v(...q), v(...inQ), v(...inP), COLORS.rope);
       }
     }
   }
@@ -209,18 +256,48 @@ export function featureSet(plan) {
   return out;
 }
 
+/** Lavender for what's only sketched: a colour mixed most of the way to GHOST. */
+function tint(t) {
+  for (let i = 0; i < t.col.length; i += 3) { t.col[i] = t.col[i] * 0.45 + GHOST.r * 0.55; t.col[i + 1] = t.col[i + 1] * 0.45 + GHOST.g * 0.55; t.col[i + 2] = t.col[i + 2] * 0.45 + GHOST.b * 0.55; }
+  return t;
+}
+/** Two buckets as one, each vertex flagged with which it came from (gh 0 or 1). */
+function join(a, b) {
+  return { pos: [...a.pos, ...b.pos], col: [...a.col, ...b.col], tag: [...a.tag, ...b.tag], gh: [...a.tag.map(() => 0), ...b.tag.map(() => 1)] };
+}
+/** The vertices flagged gh (whole triangles: a triangle's three vertices share a flag). */
+function pick(t, gh) {
+  const out = { pos: [], col: [] };
+  for (let i = 0; i < t.gh.length; i++) if (t.gh[i] === gh) { out.pos.push(t.pos[i * 3], t.pos[i * 3 + 1], t.pos[i * 3 + 2]); out.col.push(t.col[i * 3], t.col[i * 3 + 1], t.col[i * 3 + 2]); }
+  return out;
+}
+const plus = (a, b) => ({ pos: [...a.pos, ...b.pos], col: [...a.col, ...b.col] });
+
 /**
- * A site's triangles: what stands, all solid (with its stakes); then the sketch over it, only where it differs, as a
- * ghost, paler and lavender so it reads as not yet real. site: { root, stands, sketch } (as buildBuildings().set takes);
- * ground(x, z) in site coordinates. Returns { solid, ghost } (Tris, or null).
+ * A site's triangles: what stands, all solid (with its stakes), bent by its impossible moves (modulators.js); then the
+ * sketch over it as a ghost, paler and lavender so it reads as not yet real. The ghost shows only what the sketch
+ * changes, unless the sketch adds an impossible move: then all of it, bent, glows over what stands.
+ * site: { root, stands, sketch, standsMods, sketchMods }; ground(x, z) in site coordinates. Returns { solid, ghost,
+ * crystal } ({ pos, col }, or null) and { astral, ghostAstral } (the Hulls of the Heavens to raise: [{ seed, centre,
+ * size }]).
  */
 export function siteTriangles(site, ground) {
-  const opts = { side: site.root.side, south: site.root.latE6 < 0, ground };
-  const solid = site.stands ? planTriangles(site.stands, { ...opts, staked: "standing" }).solid : null;
-  const ghost = site.sketch ? planTriangles(site.sketch, { ...opts, base: site.stands ? featureSet(site.stands) : new Set(), staked: site.stands ? false : "ghost" }).ghost : null;
-  const gc = ghost?.col ?? [];
-  for (let i = 0; i < gc.length; i += 3) { gc[i] = gc[i] * 0.45 + GHOST.r * 0.55; gc[i + 1] = gc[i + 1] * 0.45 + GHOST.g * 0.55; gc[i + 2] = gc[i + 2] * 0.45 + GHOST.b * 0.55; }
-  return { solid, ghost };
+  const side = site.root.side, opts = { side, south: site.root.latE6 < 0, ground }, floor = Math.max(0, ground(side / 2, -side / 2));
+  const out = { solid: null, ghost: null, crystal: null, astral: [], ghostAstral: [] };
+  if (site.stands) {
+    const m = modulate(planTriangles(site.stands, { ...opts, staked: "standing" }).solid, site.standsMods ?? [], { side, floor });
+    out.solid = m.main;
+    out.crystal = isEmpty(m.crystal) ? null : m.crystal;
+    out.astral = m.astral;
+  }
+  if (site.sketch) {
+    const same = !!site.stands && sameMods(site.standsMods, site.sketchMods);
+    const t = planTriangles(site.sketch, { ...opts, base: same ? featureSet(site.stands) : new Set(), staked: site.stands ? false : "ghost" });
+    const m = modulate(join(t.solid, t.ghost), site.sketchMods ?? [], { side, floor });
+    out.ghost = tint(same ? plus(pick(m.main, 1), pick(m.crystal, 1)) : plus(m.main, m.crystal));
+    out.ghostAstral = same ? [] : m.astral;
+  }
+  return out;
 }
 
 export function buildBuildings(scene) {
@@ -229,19 +306,26 @@ export function buildBuildings(scene) {
   const solidMat = curved(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), "-building");
   // Ghosts sit a hair in front of what stands, so a sketch that changes a wall glows on it rather than flickering.
   const ghostMat = curved(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: false, emissive: new THREE.Color(0.16, 0.12, 0.3), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), "-buildingghost");
-  const live = new Map(); // site key -> { site, root, solid, ghost, x, z, clearing }
+  // Crystal: see-through, shining, lit a little from within.
+  const crystalMat = curved(new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false, shininess: 140, specular: new THREE.Color(1, 1, 1), emissive: new THREE.Color(0.18, 0.12, 0.32) }), "-buildingcrystal");
+  const live = new Map(); // site key -> { site, root, solid, ghost, crystal, hulls, x, z, clearing }
+  const edgeMat = curved(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }), "-hulledge");
+  const ghostEdgeMat = curved(new THREE.LineBasicMaterial({ color: GHOST, transparent: true, opacity: 0.5, depthWrite: false }), "-hullghostedge");
+  let hullsAt = 0;
   let version = 0;
 
   function mesh(site, world) {
     const lat = site.root.latE6 / 1e6, lon = site.root.lonE6 / 1e6, sw = world.frame.toLocal(lat, lon);
-    const { solid, ghost } = siteTriangles(site, (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z));
+    const { solid, ghost, crystal, astral, ghostAstral } = siteTriangles(site, (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z));
     const root = new THREE.Group();
     root.position.set(sw.x, 0, sw.z);
     root.userData.site = site.key;
-    const side = site.root.side, out = { site, root, x: sw.x + side / 2, z: sw.z - side / 2, solid: null, ghost: null };
+    const side = site.root.side, out = { site, root, x: sw.x + side / 2, z: sw.z - side / 2, solid: null, ghost: null, crystal: null, hulls: [] };
     out.clearing = (site.stands ?? site.sketch)?.buildings?.length ? { x0: sw.x - 2, x1: sw.x + side + 2, z0: sw.z - side - 2, z1: sw.z + 2 } : null;
-    if (solid && !solid.empty) { out.solid = new THREE.Mesh(solid.geometry(), solidMat); out.solid.frustumCulled = false; root.add(out.solid); }
-    if (ghost && !ghost.empty) { out.ghost = new THREE.Mesh(ghost.geometry(), ghostMat); out.ghost.frustumCulled = false; out.ghost.renderOrder = 4; root.add(out.ghost); }
+    if (!isEmpty(solid)) { out.solid = new THREE.Mesh(geometryOf(solid), solidMat); out.solid.frustumCulled = false; root.add(out.solid); }
+    if (!isEmpty(ghost)) { out.ghost = new THREE.Mesh(geometryOf(ghost), ghostMat); out.ghost.frustumCulled = false; out.ghost.renderOrder = 4; root.add(out.ghost); }
+    if (!isEmpty(crystal)) { out.crystal = new THREE.Mesh(geometryOf(crystal), crystalMat); out.crystal.frustumCulled = false; out.crystal.renderOrder = 3; root.add(out.crystal); }
+    for (const [list, mat, lm] of [[astral, crystalMat, edgeMat], [ghostAstral, ghostMat, ghostEdgeMat]]) for (const a of list) { const m = hullObject(a, Date.now() / 1000, mat, lm); out.hulls.push(m); root.add(m); }
     layerTransparent(root);
     group.add(root);
     return out;
@@ -250,6 +334,8 @@ export function buildBuildings(scene) {
     group.remove(e.root);
     e.solid?.geometry.dispose();
     e.ghost?.geometry.dispose();
+    e.crystal?.geometry.dispose();
+    for (const m of e.hulls) disposeHull(m);
   }
 
   return {
@@ -281,6 +367,15 @@ export function buildBuildings(scene) {
     get version() { return version; },
     update(t) {
       ghostMat.opacity = 0.34 + 0.1 * Math.sin(t * 1.6);
+      crystalMat.emissiveIntensity = 0.8 + 0.35 * Math.sin(t * 0.9);
+      // The Hulls bob, and every minute turn to where the sky has gone (slowly: the Moon moves half a degree an hour).
+      const turn = Date.now() - hullsAt > 60000;
+      if (turn) hullsAt = Date.now();
+      for (const e of live.values()) for (const m of e.hulls) {
+        const a = m.userData.hull;
+        m.position.y = a.centre[1] + Math.sin(t * 0.6 + (a.seed % 100)) * 0.8;
+        if (turn) turnHull(m, Date.now() / 1000);
+      }
     },
     /** Sites whose middle is within r metres of (x, z): [{ key, x, z, site }]. */
     near(x, z, r) {
