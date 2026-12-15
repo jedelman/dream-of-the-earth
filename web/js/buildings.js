@@ -1,0 +1,294 @@
+// Buildings: a grown plan (plan.js) drawn low-poly at its site. Walls rise from a plinth on the highest ground under
+// them, roofs follow street-smarts' roof segments (Cascade of Roofs), windows and doors sit where its patterns put them,
+// and streets, squares and trees lie on the ground. What stands is solid; what's only sketched (a proposal nobody else
+// has ratified yet) is a ghost, lavender and see-through, over it. The drawing, not the plan, is mirrored south of the
+// equator, so a plan's sunny side faces the sun there too.
+import * as THREE from "three";
+import { curved } from "./curvature.js";
+import { layerTransparent } from "./skyshader.js";
+import { M_PER_DEG } from "./plan.js";
+
+const MAX_SITES = 12; // drawn at once
+const MAX_OPENINGS = 900; // per building
+const GHOST = new THREE.Color(0.8, 0.76, 1);
+
+const COLORS = {
+  wall: [0.86, 0.8, 0.7], wallHigh: [0.9, 0.84, 0.74], plinth: [0.55, 0.5, 0.44], roof: [0.62, 0.36, 0.28], roofFlat: [0.56, 0.54, 0.5],
+  garden: [0.42, 0.56, 0.3], window: [0.13, 0.16, 0.21], door: [0.36, 0.22, 0.12], shop: [0.5, 0.3, 0.12], canopy: [0.6, 0.42, 0.3],
+  street: [0.5, 0.47, 0.43], plaza: [0.68, 0.62, 0.52], common: [0.5, 0.64, 0.36], park: [0.38, 0.58, 0.3], pocket: [0.64, 0.6, 0.5],
+  sponge: [0.36, 0.55, 0.52], other: [0.55, 0.55, 0.45], trunk: [0.36, 0.26, 0.18], stake: [0.85, 0.82, 0.74], rope: [0.92, 0.86, 0.6],
+};
+
+/** A small, stable hash of a string, 0..1, for a tree's own shade. */
+function shade(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+/** Triangles, coloured per vertex, collected into one of two buckets. */
+class Tris {
+  constructor() { this.pos = []; this.col = []; }
+  tri(a, b, c, color) { this.pos.push(...a, ...b, ...c); for (let k = 0; k < 3; k++) this.col.push(...color); }
+  quad(a, b, c, d, color) { this.tri(a, b, c, color); this.tri(a, c, d, color); }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
+  get empty() { return this.pos.length === 0; }
+}
+
+const signedArea = (ring) => { let a = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+const open = (ring) => (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1] ? ring.slice(0, -1) : ring);
+
+/**
+ * Triangles for a plan, in site coordinates: x east and z south (-north) in metres from the site's south-west corner,
+ * y the world's height. ground(x, z) gives the terrain there. Features in `base` (a Set of their JSON) are drawn solid,
+ * others as ghosts; stakes are solid when `staked` is "standing". Returns { solid, ghost } (Tris).
+ */
+export function planTriangles(plan, { side, south = false, ground, base = null, staked = "ghost" }) {
+  const solid = new Tris(), ghost = new Tris();
+  const bucket = (f) => (!base || base.has(JSON.stringify(f)) ? solid : ghost);
+  const xz = (p) => { const x = p.lng * M_PER_DEG, n = p.lat * M_PER_DEG; return [x, -(south ? side - n : n)]; };
+  const g = (x, z) => Math.max(0, ground(x, z));
+
+  // A slab: walls round a ring from `bottom` to top(x, z), and a cap. holes: rings walled facing inward.
+  function slab(out, outer, holes, bottom, top, wallColor, capColor) {
+    const walls = (ring, inward) => {
+      const r = signedArea(ring) > 0 !== inward ? [...ring].reverse() : ring;
+      for (let i = 0; i < r.length; i++) {
+        const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
+        out.quad([ax, bottom, az], [bx, bottom, bz], [bx, top(bx, bz), bz], [ax, top(ax, az), az], wallColor);
+      }
+    };
+    walls(outer, false);
+    for (const h of holes) walls(h, true);
+    const contour = outer.map(([x, z]) => new THREE.Vector2(x, z)), hs = holes.map((h) => h.map(([x, z]) => new THREE.Vector2(x, z)));
+    const pts = [...outer, ...holes.flat()];
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, hs)) {
+      const a = [pts[i][0], top(...pts[i]), pts[i][1]], b = [pts[j][0], top(...pts[j]), pts[j][1]], c = [pts[k][0], top(...pts[k]), pts[k][1]];
+      // Face up: (b - a) x (c - a) has y = (bz - az)(cx - ax) - (bx - ax)(cz - az).
+      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      if (up >= 0) out.tri(a, b, c, capColor); else out.tri(a, c, b, capColor);
+    }
+  }
+
+  // A roof over a footprint: flat and shed as slabs (a shed's top tilts down its slope), gable and hip as a pyramid.
+  function roof(out, ring, holes, form, base0) {
+    const eave = base0 + form.eave_height_m, ridge = base0 + Math.max(form.eave_height_m + 0.2, form.ridge_height_m);
+    if (form.shape === "gable" || form.shape === "hip") {
+      const r = signedArea(ring) > 0 ? [...ring].reverse() : ring;
+      const cx = r.reduce((s, p) => s + p[0], 0) / r.length, cz = r.reduce((s, p) => s + p[1], 0) / r.length;
+      for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; out.tri([p[0], eave, p[1]], [q[0], eave, q[1]], [cx, ridge, cz], COLORS.roof); }
+      return;
+    }
+    let top = () => ridge;
+    if (form.shape === "shed") {
+      const a = (form.slope_azimuth_deg * Math.PI) / 180, dx = Math.sin(a), dz = -Math.cos(a) * (south ? -1 : 1);
+      const d = ring.map(([x, z]) => x * dx + z * dz), lo = Math.min(...d), hi = Math.max(...d) || lo + 1;
+      top = (x, z) => ridge - ((x * dx + z * dz - lo) / (hi - lo || 1)) * (ridge - eave);
+    }
+    slab(out, ring, holes, eave, top, COLORS.wallHigh, form.occupiable ? COLORS.garden : form.shape === "flat" ? COLORS.roofFlat : COLORS.roof);
+  }
+
+  for (const b of plan.buildings || []) {
+    const out = bucket(b), outer = open(b.polygon.outer.map(xz)), holes = (b.polygon.holes || []).map((h) => open(h.map(xz)));
+    if (outer.length < 3) continue;
+    const gs = outer.map(([x, z]) => g(x, z)), base0 = Math.max(...gs), low = Math.min(...gs) - 0.6;
+    const eave = base0 + (b.roof?.eave_height_m ?? b.height_m);
+    slab(out, outer, holes, low, () => base0 + 0.4, COLORS.plinth, COLORS.plinth);
+    slab(out, outer, holes, base0 + 0.4, () => eave, COLORS.wall, COLORS.roofFlat);
+    if (b.roof_segments?.length) for (const s of b.roof_segments) roof(out, open(s.footprint.outer.map(xz)), (s.footprint.holes || []).map((h) => open(h.map(xz))), s.form, base0);
+    else if (b.roof) roof(out, outer, holes, b.roof, base0);
+    // Windows and doors: dark panes a hand's breadth proud of the wall, on the edge and floor the plan names.
+    const fh = b.height_m / Math.max(1, b.floors), raw = { outer: b.polygon.outer.map(xz), hole: (b.polygon.holes?.[0] || []).map(xz) };
+    for (const o of (b.openings || []).slice(0, MAX_OPENINGS)) {
+      const ring = o.on_hole ? raw.hole : raw.outer, n = ring.length - 1;
+      if (n < 2 || o.ring_index >= n) continue;
+      const [ax, az] = ring[o.ring_index], [bx, bz] = ring[o.ring_index + 1], len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.5) continue;
+      const ux = (bx - ax) / len, uz = (bz - az) / len;
+      // Outward: away from the building's mass (for a courtyard's ring, into the courtyard).
+      const ccw = signedArea(open(ring)) > 0, sgn = (ccw ? 1 : -1) * (o.on_hole ? -1 : 1), nx = uz * sgn * 0.08, nz = -ux * sgn * 0.08;
+      const cx = ax + (bx - ax) * o.t + nx, cz = az + (bz - az) * o.t + nz, w = Math.min(o.width_m, len) / 2;
+      const y0 = base0 + 0.4 + o.floor * fh + (o.kind === "window" ? o.sill_height_m : 0), y1 = base0 + 0.4 + o.floor * fh + o.head_height_m;
+      const col = o.kind === "window" ? COLORS.window : o.kind === "door" ? COLORS.door : COLORS.shop;
+      out.quad([cx - ux * w, y0, cz - uz * w], [cx + ux * w, y0, cz + uz * w], [cx + ux * w, y1, cz + uz * w], [cx - ux * w, y1, cz - uz * w], col);
+    }
+    // Canopies and arcades: a thin roof out from the wall over part of an edge.
+    for (const c of b.canopies || []) {
+      const ring = c.on_hole ? raw.hole : raw.outer, n = ring.length - 1;
+      if (n < 2 || c.ring_index >= n) continue;
+      const [ax, az] = ring[c.ring_index], [bx, bz] = ring[c.ring_index + 1], len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.5) continue;
+      const ccw = signedArea(open(ring)) > 0, sgn = (ccw ? 1 : -1) * (c.on_hole ? -1 : 1);
+      const ux = (bx - ax) / len, uz = (bz - az) / len, nx = uz * sgn, nz = -ux * sgn, d = Math.min(c.depth_m, 6);
+      const p = (t) => [ax + (bx - ax) * t, az + (bz - az) * t], [sx, sz] = p(c.t_start), [ex, ez] = p(c.t_end);
+      const y = base0 + 0.4 + (c.floor || 0) * fh + Math.min(c.height_m, fh);
+      const ring2 = [[sx, sz], [ex, ez], [ex + nx * d, ez + nz * d], [sx + nx * d, sz + nz * d]];
+      slab(out, ring2, [], y - 0.25, () => y, COLORS.canopy, COLORS.canopy);
+    }
+  }
+
+  // The ground: squares, commons and pockets as patches, streets as ribbons, each just above the terrain.
+  for (const o of plan.open_space || []) {
+    const out = bucket(o), ring = open(o.polygon.outer.map(xz));
+    if (ring.length < 3) continue;
+    const col = COLORS[o.kind] || COLORS.other;
+    const contour = ring.map(([x, z]) => new THREE.Vector2(x, z));
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
+      const v = [i, j, k].map((m) => [ring[m][0], g(ring[m][0], ring[m][1]) + 0.12, ring[m][1]]);
+      const up = (v[1][2] - v[0][2]) * (v[2][0] - v[0][0]) - (v[1][0] - v[0][0]) * (v[2][2] - v[0][2]);
+      if (up >= 0) out.tri(v[0], v[1], v[2], col); else out.tri(v[0], v[2], v[1], col);
+    }
+  }
+  for (const s of plan.streets || []) {
+    const out = bucket(s), line = s.centerline.map(xz), w = Math.min(s.row_width_m || 6, 24) / 2;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [ax, az] = line[i], [bx, bz] = line[i + 1], len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.1) continue;
+      const steps = Math.max(1, Math.ceil(len / 6)), nx = (-(bz - az) / len) * w, nz = ((bx - ax) / len) * w;
+      for (let k = 0; k < steps; k++) {
+        const p = [ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps], q = [ax + ((bx - ax) * (k + 1)) / steps, az + ((bz - az) * (k + 1)) / steps];
+        const v = (x, z) => [x, g(x, z) + 0.2, z];
+        out.quad(v(p[0] - nx, p[1] - nz), v(q[0] - nx, q[1] - nz), v(q[0] + nx, q[1] + nz), v(p[0] + nx, p[1] + nz), COLORS.street);
+      }
+    }
+  }
+
+  // Trees: a trunk and a crown, shaped by their form (an umbrella spreads, an avenue tree stands tall).
+  const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed().attributes.position.array;
+  for (const t of plan.trees || []) {
+    const out = bucket(t), [x, z] = xz(t.location), y = g(x, z), h = Math.min(Math.max(t.height_m, 2), 30), r = Math.min(Math.max(t.crown_radius_m, 0.8), 10);
+    const [sx, sy] = t.form === "umbrella" ? [1.15, 0.5] : t.form === "avenue" ? [0.8, 1.15] : t.form === "square" ? [1, 0.85] : [0.95, 1];
+    const tw = 0.15 + h * 0.015, cy = h - r * sy;
+    for (let k = 0; k < 5; k++) {
+      const a0 = (k / 5) * Math.PI * 2, a1 = ((k + 1) / 5) * Math.PI * 2;
+      out.quad([x + Math.cos(a0) * tw, y - 0.3, z + Math.sin(a0) * tw], [x + Math.cos(a1) * tw, y - 0.3, z + Math.sin(a1) * tw], [x + Math.cos(a1) * tw, cy, z + Math.sin(a1) * tw], [x + Math.cos(a0) * tw, cy, z + Math.sin(a0) * tw], COLORS.trunk);
+    }
+    const s = shade(t.id || `${x},${z}`), leaf = [0.2 + 0.12 * s, 0.38 + 0.18 * s, 0.16 + 0.06 * s];
+    for (let i = 0; i < ico.length; i += 9) {
+      const v = (m) => [x + ico[i + m] * r * sx, y + cy + ico[i + m + 1] * r * sy, z + ico[i + m + 2] * r * sx];
+      out.tri(v(0), v(3), v(6), leaf);
+    }
+  }
+
+  // Stakes at the corners, a rope between them and a worn band inside it: the site itself, visible from afar.
+  if (staked) {
+    const out = staked === "standing" ? solid : ghost, corners = [[0, 0], [side, 0], [side, side], [0, side]].map(([e, n]) => [e, -(south ? side - n : n)]);
+    for (const [x, z] of corners) {
+      const y = g(x, z), s = 0.25;
+      slab(out, [[x - s, z - s], [x + s, z - s], [x + s, z + s], [x - s, z + s]], [], y - 0.3, () => y + 2.6, COLORS.stake, COLORS.stake);
+    }
+    const cx = side / 2, cz = corners[0][1] + (corners[2][1] - corners[0][1]) / 2;
+    for (let i = 0; i < 4; i++) {
+      const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4];
+      for (let k = 0; k < 24; k++) {
+        const p = [ax + ((bx - ax) * k) / 24, az + ((bz - az) * k) / 24], q = [ax + ((bx - ax) * (k + 1)) / 24, az + ((bz - az) * (k + 1)) / 24];
+        const y0 = g(p[0], p[1]), y1 = g(q[0], q[1]);
+        out.quad([p[0], y0 + 1.9, p[1]], [q[0], y1 + 1.9, q[1]], [q[0], y1 + 2.15, q[1]], [p[0], y0 + 2.15, p[1]], COLORS.rope);
+        // The band: 2 m wide, inside the rope.
+        const inP = [p[0] + Math.sign(cx - p[0]) * 2 * (ax === bx ? 1 : 0), p[1] + Math.sign(cz - p[1]) * 2 * (az === bz ? 1 : 0)];
+        const inQ = [q[0] + Math.sign(cx - q[0]) * 2 * (ax === bx ? 1 : 0), q[1] + Math.sign(cz - q[1]) * 2 * (az === bz ? 1 : 0)];
+        const v = (x, z) => [x, g(x, z) + 0.1, z];
+        out.quad(v(...p), v(...q), v(...inQ), v(...inP), COLORS.rope);
+      }
+    }
+  }
+  return { solid, ghost };
+}
+
+/** The set a plan's features are compared against: what's drawn solid when another plan is drawn over it. */
+export function featureSet(plan) {
+  const out = new Set();
+  for (const k of ["buildings", "open_space", "streets", "trees"]) for (const f of plan?.[k] || []) out.add(JSON.stringify(f));
+  return out;
+}
+
+export function buildBuildings(scene) {
+  const group = new THREE.Group();
+  scene.add(group);
+  const solidMat = curved(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), "-building");
+  // Ghosts sit a hair in front of what stands, so a sketch that changes a wall glows on it rather than flickering.
+  const ghostMat = curved(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: false, emissive: new THREE.Color(0.16, 0.12, 0.3), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), "-buildingghost");
+  const live = new Map(); // site key -> { site, root, solid, ghost, x, z, clearing }
+  let version = 0;
+
+  function mesh(site, world) {
+    const lat = site.root.latE6 / 1e6, lon = site.root.lonE6 / 1e6, sw = world.frame.toLocal(lat, lon);
+    const ground = (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z);
+    const opts = { side: site.root.side, south: lat < 0, ground };
+    // What stands, all solid (with its stakes); then the sketch over it, only where it differs, as a ghost.
+    const solid = site.stands ? planTriangles(site.stands, { ...opts, staked: "standing" }).solid : null;
+    const ghost = site.sketch ? planTriangles(site.sketch, { ...opts, base: site.stands ? featureSet(site.stands) : new Set(), staked: site.stands ? false : "ghost" }).ghost : null;
+    // Ghosts are paler and lavender, so a sketch reads as not yet real.
+    const gc = ghost?.col ?? [];
+    for (let i = 0; i < gc.length; i += 3) { gc[i] = gc[i] * 0.45 + GHOST.r * 0.55; gc[i + 1] = gc[i + 1] * 0.45 + GHOST.g * 0.55; gc[i + 2] = gc[i + 2] * 0.45 + GHOST.b * 0.55; }
+    const root = new THREE.Group();
+    root.position.set(sw.x, 0, sw.z);
+    root.userData.site = site.key;
+    const side = site.root.side, out = { site, root, x: sw.x + side / 2, z: sw.z - side / 2, solid: null, ghost: null };
+    out.clearing = (site.stands ?? site.sketch)?.buildings?.length ? { x0: sw.x - 2, x1: sw.x + side + 2, z0: sw.z - side - 2, z1: sw.z + 2 } : null;
+    if (solid && !solid.empty) { out.solid = new THREE.Mesh(solid.geometry(), solidMat); out.solid.frustumCulled = false; root.add(out.solid); }
+    if (ghost && !ghost.empty) { out.ghost = new THREE.Mesh(ghost.geometry(), ghostMat); out.ghost.frustumCulled = false; out.ghost.renderOrder = 4; root.add(out.ghost); }
+    layerTransparent(root);
+    group.add(root);
+    return out;
+  }
+  function dispose(e) {
+    group.remove(e.root);
+    e.solid?.geometry.dispose();
+    e.ghost?.geometry.dispose();
+  }
+
+  return {
+    group,
+    /**
+     * What to draw: sites [{ key, root (the site entry), stands (the plan that stands, or null), sketch (a plan drawn
+     * over it as a ghost where it differs, or null), sig (changes when either does) }], placed in this world.
+     */
+    set(sites, world) {
+      const keep = new Set();
+      for (const s of sites.slice(0, MAX_SITES)) {
+        keep.add(s.key);
+        const e = live.get(s.key);
+        if (e && e.site.sig === s.sig) { e.site = s; continue; }
+        if (e) dispose(e);
+        live.set(s.key, mesh(s, world));
+        version++;
+      }
+      for (const [k, e] of live) if (!keep.has(k)) { dispose(e); live.delete(k); version++; }
+    },
+    /** Re-place every site in this world (after a regrow, the coordinates move). */
+    place(world) {
+      for (const [k, e] of live) { dispose(e); live.set(k, mesh(e.site, world)); }
+      version++;
+    },
+    /** Squares where the world's plants shouldn't be drawn: sites with a building on them. */
+    clearings() { return [...live.values()].map((e) => e.clearing).filter(Boolean); },
+    /** Changes whenever what's drawn does. */
+    get version() { return version; },
+    update(t) {
+      ghostMat.opacity = 0.34 + 0.1 * Math.sin(t * 1.6);
+    },
+    /** Sites whose middle is within r metres of (x, z): [{ key, x, z, site }]. */
+    near(x, z, r) {
+      const out = [];
+      for (const e of live.values()) {
+        const d = Math.hypot(e.x - x, e.z - z);
+        if (d < r) out.push({ key: e.site.key, x: e.x, z: e.z, metres: d, site: e.site });
+      }
+      return out.sort((a, b) => a.metres - b.metres);
+    },
+    /** The site key a raycast hit belongs to, or null. */
+    siteOf(object) {
+      for (let o = object; o; o = o.parent) if (o.userData.site) return o.userData.site;
+      return null;
+    },
+    get count() { return live.size; },
+  };
+}

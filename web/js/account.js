@@ -1,6 +1,6 @@
 // Signing in with Bluesky, to leave cairns, to keep your creature with you, and to let mutuals see it. The
 // OAuth client (web/vendor, ~210 KB) loads only when someone signs in or comes back
-// signed in; its scope reaches six collections of your own (below) and reading your own mute list. Seeing what
+// signed in; its scope reaches eight collections of your own (below) and reading your own mute list. Seeing what
 // mutuals left needs none of this.
 // Writes go through the session's own fetch handler (DPoP-bound tokens), to the
 // player's own PDS.
@@ -10,15 +10,17 @@ import { CREATURE_NSID, CREATURE_RKEY } from "./creature-record.js";
 import { INVENTORY_NSID, INVENTORY_RKEY } from "./inventory.js";
 import { ATLAS_NSID, ATLAS_RKEY } from "./atlas-record.js";
 import { PIGEON_NSID } from "./pigeons.js";
+import { MOVE, RATIFY } from "./builds.js";
 export { PIGEON_NSID };
 
-// Six collections in your repo (the cairns you leave, your creature, what you carry, your atlas, the pigeons you send,
-// your one current intent), and reading your own mute list so muted accounts stay out of your world. Nothing else.
+// Eight collections in your repo (the cairns you leave, your creature, what you carry, your atlas, the pigeons you
+// send, your one current intent, the building moves you propose and the ones you ratify), and reading your own mute
+// list so muted accounts stay out of your world. Nothing else.
 const MUTES = "rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview";
 // Sharing a screenshot (11-09, Jason: "Can we add a 'share screenshot to bluesky' button?"): create posts only (never
 // edit or delete them) and upload images.
 export const POST_SCOPE = "repo:app.bsky.feed.post?action=create", IMAGE_SCOPE = "blob:image/*";
-export const SCOPE = `atproto repo:${NSID} repo:${CREATURE_NSID} repo:${INVENTORY_NSID} repo:${ATLAS_NSID} repo:${PIGEON_NSID} repo:${INTENT_NSID} ${POST_SCOPE} ${IMAGE_SCOPE} ${MUTES}`;
+export const SCOPE = `atproto repo:${NSID} repo:${CREATURE_NSID} repo:${INVENTORY_NSID} repo:${ATLAS_NSID} repo:${PIGEON_NSID} repo:${INTENT_NSID} repo:${MOVE} repo:${RATIFY} ${POST_SCOPE} ${IMAGE_SCOPE} ${MUTES}`;
 const HANDLE_RESOLVER = "https://bsky.social";
 const KEY = "dream.did", RETURN = "dream.return";
 
@@ -112,6 +114,12 @@ export const account = {
   post: (record) => xrpc("com.atproto.repo.createRecord", { repo: session.did, collection: "app.bsky.feed.post", record }),
   /** Whether this sign-in covers sending pigeons (one from before moonseeds doesn't). */
   canFly: () => covers(`repo:${PIGEON_NSID}`),
+  /** Whether this sign-in covers building (proposing moves and ratifying them; one from before 12-15 doesn't). */
+  canBuild: async () => (await covers(`repo:${MOVE}`)) && (await covers(`repo:${RATIFY}`)),
+  /** Building records in your own repo: a move or a ratification (createRecord), renewed (putRecord), taken back. */
+  createBuild: (collection, record) => xrpc("com.atproto.repo.createRecord", { repo: session.did, collection, record }),
+  putBuild: (collection, rkey, record) => xrpc("com.atproto.repo.putRecord", { repo: session.did, collection, rkey, record }),
+  removeBuild: (collection, rkey) => xrpc("com.atproto.repo.deleteRecord", { repo: session.did, collection, rkey }),
   /** A pigeon off to a mutual: a new record in your repo. */
   sendPigeon: (record) => xrpc("com.atproto.repo.createRecord", { repo: session.did, collection: PIGEON_NSID, record }),
   /** Your own pigeons: [{ rkey, value }] (up to 300). */

@@ -1818,6 +1818,55 @@ postcards, echoes and sounds use the same record and discovery, and come next.
 - **Next kinds:** postcards (an image blob, so `blob:image/*` joins the scope), echoes (your avatar, parsed against
   the 256-triangle cap), sounds (an Operator Field patch).
 
+## Buildings: propose and ratify (built 12-15)
+Jason, 12-15, asking: "do we think we could do collaborative architecture over atproto in here using some of the work
+from street-smarts?" Then, quoting two lines of the answer back: "Then a building stands as long as anyone tends any
+part of it." and "Consent. My proposal: a move stands as a stake in the ground, a ghost, until someone other than its
+maker affirms it. That's your research-watch rule, "only trust independent agreement", built into the walls." And:
+"Collaborative architecture - propose and ratify!" On the licence: "yes to MIT".
+
+- **A building travels as its moves, never as geometry.** A move is one of street-smarts' pattern operators (Christopher
+  Alexander's *A Pattern Language*, as code) applied to one parcel of the plan with a seed: `{ op, target, seed }`. The
+  first move stakes a square site (`op: "site"`, its south-west corner and side, 80–240 m). Every phone grows the same
+  plan from the same moves in the vendored engine (`plan.js`, `web/vendor/street-smarts/`). The engine's maps iterate in
+  a fixed order since street-smarts commit 3a93da2 (before it, the same moves could grow different plans), and
+  `test/plan.test.js` pins a grown plan's fingerprint.
+- **Records** (`builds.js`, lexicons `org.jason-edelman.dream.move` and `.ratify`), in the maker's own repo:
+  - a **move** carries the whole chain of moves under it (uri, op, target, seed of each, root first, at most 64), so a
+    building can be grown from any one record, even after the others are deleted;
+  - a **ratification** carries the chain it affirms.
+  Keys are a hash chain (each move's key hashes the key below it with its content), so the same move on another
+  history, or a record edited after it was ratified, is a different move.
+- **What stands** (`whatStands`): a move stands while a fresh ratification by someone other than its maker carries
+  it. Ratifying a sketch affirms every move in it but your own. From the site up, each step goes to the standing move
+  ratified first; a branch below the top is a road not taken. Everything fades after a moon (as cairns do) unless
+  someone tends it: "Tend what stands" ratifies the whole building again and clears your older ratifications there,
+  so records don't pile up. Top floors fall before the foundations: a move can't stand if what's under it doesn't.
+- **Sketches** are fresh moves above what stands. A run of moves shows as one sketch (the longest), carrying the others.
+  The newest sketch is drawn by default as a lavender glow over what stands, only where it would add or change
+  something; the sheet can show another, or only what stands.
+- **Whose moves we show**: records come only from mutuals (and you), by the same rule as everything else
+  (`allowed()`). A chain inside a mutual's record can hold moves by people you don't follow; those show, without a
+  name, unless you block them, they block you, Bluesky hides them or you've muted them (`passes()`, `hiddenAmong()`):
+  then the building shows up to the move before theirs (`cutChain`).
+- **Finding them**: Constellation backlinks on each record's `place` (the site's cell), for both collections, within
+  3 km, every minute or kilometre. Moves read up to 48 KB.
+- **Drawing** (`buildings.js`): walls on a plinth at the highest ground under them, roof segments (flat and shed
+  slabs, gable and hip as pyramids), windows and doors where the patterns put them, arcades, streets, squares,
+  trees, and the site's stakes and rope. Plans are north-up (the sun patterns need true north); south of the equator
+  the drawing is mirrored, so the sunny side faces the sun. The world's own plants aren't drawn inside a site with
+  a building on it, so they don't grow through walls; the plants are unchanged, only not drawn there.
+- **In the game**: walk into a site ("Look at the building"), or Bluesky ▾ → "Build here", or tap a building. The
+  sheet shows sketches (Show, Ratify, Take back for your own), what stands (folded), "Propose the next pattern" (the
+  patterns that would change the plan, unused ones first; "Try it" draws the ghost with the seed the record will
+  keep), and "Tend what stands". Staking: four sizes, refused on water or next to another site.
+- **Scale**: Alexander's human dimensions, in the world's real metres; a creature is about 5 m long. Jason hasn't said
+  who lives here yet (open below).
+- **Not done yet**: building together live over Jetstream; renewing your own sketches; ratifying part of a sketch;
+  a list of sites anywhere (like the cairns list). Whether every browser grows byte-identical plans is
+  **(unverified)**: tested in Node and headless Chromium only. One engine oddity, untouched: Four-Story Limit can run
+  and a later Number of Stories still gives nine floors.
+
 ## Multiplayer over atproto: what fits (measured 11-08)
 Jason: "I'm wondering how much multiplayer we can do on atproto." Measured and read this session:
 - **Delivery is fast.** Jetstream (Bluesky's filtered firehose; public instances at `jetstreamN.us-{east,west}.bsky.network`)
@@ -2461,6 +2510,8 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
 | Becker & Hagens; Leland (judsyn.weebly.com); McCooey's Visual Polyhedra | grid origins | credit |
 | three.js | renderer | MIT |
 | @atproto/oauth-client-browser 0.5.10 and 18 dependencies (npm, bundled by scripts/vendor-atproto) | Bluesky sign-in | MIT (ISC for lru-cache, Apache-2.0 OR MIT for multiformats), per each package's own license file and package.json (`web/vendor/LICENSES.txt`) |
+| street-smarts (github.com/jedelman/street-smarts, Jason's own), at the commit in `web/vendor/street-smarts/VERSION`, compiled to WebAssembly with 24 Rust crates (`THIRD-PARTY.txt` there) | building sites: each move applies one of its pattern operators, and the plan grows from them (`plan.js`) | MIT: its `LICENSE`, and since 12-15 its README and `Cargo.toml` too (Jason: "yes to MIT"). The crates: MIT or Apache-2.0 mostly, `instant` BSD-3-Clause, `memchr` Unlicense or MIT, `unicode-ident` adds Unicode-3.0, per each crate's own licence files, copied into `THIRD-PARTY.txt` |
+| Christopher Alexander, Sara Ishikawa, Murray Silverstein et al., *A Pattern Language* (Oxford University Press, 1977) | the patterns' names and numbers, and street-smarts' one-line paraphrases of them, shown when you choose a pattern, with a link to patternlanguage.com | credit: names and short paraphrases only, never the book's text |
 | Constellation (microcosm, constellation.microcosm.blue) | finding artifacts: a public backlink index | a public service: "You're welcome to use this public instance!" (its home page, 11-08); credit it |
 | Bluesky public AppView, plc.directory | mutuals, handles, DID documents | public APIs |
 
@@ -2474,6 +2525,9 @@ by the water ("OH YELL YES"); sea warmth ("There are really good sea temp datase
 realtime"); **the stat budget: 12 points, 0–6 each, official** ("Yep, make it official."); **ley speed: doubling per
 rank, kept** ("Yep, keep doubling per rank."); riding a river ("Riding a river should have speed based on depth and
 flow volume. Then let's do reefs!").
+
+Asked 12-15, open: **who lives in the buildings?** Alexander's patterns are for people; the dream's creatures are
+small. Buildings are at human scale in real metres until Jason says otherwise.
 
 Still open:
 1. **Relays at 200:** run our own `iroh-relay` on a small always-on machine, allow direct connections between

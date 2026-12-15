@@ -6,7 +6,8 @@
 // replies are size-capped, and records go through parseArtifact.
 import { placesAround } from "./places.js";
 import { NSID, WORLD_URL, parseArtifact, fadeOf } from "./artifacts.js";
-import { INTENT_NSID, INTENT_RKEY, parseIntent, allowed } from "./intents.js";
+import { INTENT_NSID, INTENT_RKEY, parseIntent, allowed, passes } from "./intents.js";
+import { MOVE, RATIFY, PER_MAKER as PER_BUILDER, parseMove, parseRatify, cutChain } from "./builds.js";
 import { PIGEON_NSID, parsePigeon } from "./pigeons.js";
 
 export const CONSTELLATION = "https://constellation.microcosm.blue";
@@ -92,6 +93,23 @@ export async function visibleAmong(viewer, dids) {
   await loadProfiles(others.filter((d) => rels.get(`${viewer} ${d}`)?.rel?.following && rels.get(`${viewer} ${d}`)?.rel?.followedBy));
   return new Set(dids.filter((d) => d === viewer || allowed(rels.get(`${viewer} ${d}`)?.rel, profiles.get(d)?.p, muted.has(d))));
 }
+/**
+ * Which of these DIDs the viewer may not see a move from, inside a mutual's building: blocked either way, gone from
+ * Bluesky, hidden by its moderation, or muted. (The viewer is never among them.) Unknown answers count as hidden.
+ */
+export async function hiddenAmong(viewer, dids) {
+  const others = [...new Set(dids)].filter((d) => d !== viewer);
+  const ask = others.filter((d) => !fresh(rels.get(`${viewer} ${d}`)));
+  for (let k = 0; k < ask.length; k += 30) {
+    const chunk = ask.slice(k, k + 30), q = new URLSearchParams({ actor: viewer });
+    for (const d of chunk) q.append("others", d);
+    const r = await getJson(`${APPVIEW}/xrpc/app.bsky.graph.getRelationships?${q}`);
+    const got = new Map((r.relationships || []).filter((x) => x && DID_RE.test(x.did)).map((x) => [x.did, x]));
+    for (const d of chunk) rels.set(`${viewer} ${d}`, { rel: got.get(d) || null, at: Date.now() / 1000 });
+  }
+  await loadProfiles(others);
+  return new Set(others.filter((d) => !passes(rels.get(`${viewer} ${d}`)?.rel, profiles.get(d)?.p, muted.has(d))));
+}
 /** Whether an account labels itself a bot (Bluesky's "bot" self-label), from the profiles already read. */
 export const isBot = (did) => !!profiles.get(did)?.p?.labels?.some((l) => l && l.val === "bot");
 /** Handles for DIDs: Map(did -> "name.bsky.social"). Unknown ones are left out. */
@@ -110,11 +128,11 @@ export async function didOf(handle) {
   try { const r = await getJson(`${APPVIEW}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(h)}`); return DID_RE.test(r.did) ? r.did : null; } catch { return null; }
 }
 
-/** One record's value, read from its maker's PDS (small: 16 KB at most). */
+/** One record's value, read from its maker's PDS (small: 16 KB at most; a building's moves, 48 KB). */
 export async function getRecord(did, rkey, nsid = NSID) {
   const base = await pdsOf(did);
   const q = new URLSearchParams({ repo: did, collection: nsid, rkey });
-  const r = await getJson(`${base}/xrpc/com.atproto.repo.getRecord?${q}`, { maxBytes: 16 * 1024 });
+  const r = await getJson(`${base}/xrpc/com.atproto.repo.getRecord?${q}`, { maxBytes: (nsid === MOVE || nsid === RATIFY ? 48 : 16) * 1024 });
   return r.value;
 }
 
@@ -195,4 +213,37 @@ export async function pigeonsFor({ viewer, nowS = Date.now() / 1000 }) {
     if (p && p.to === viewer) out.push({ ...p, did: w.did, uri: `at://${w.did}/${PIGEON_NSID}/${w.rkey}`, handle: names.get(w.did) || null });
   });
   return out;
+}
+
+/**
+ * The building moves and ratifications around a point that the viewer may see: { moves: [{ uri, chain, since }],
+ * ratifies: [{ did, uri, chain, since }], names: Map(did -> handle) }. Records come only from mutuals (and the viewer); a
+ * chain inside one stops before the first move by someone the viewer may not see (hiddenAmong). Unchecked or faded
+ * records are left out; places that fail to answer are skipped.
+ */
+export async function discoverBuilds({ viewer, lat, lon, radiusM = 3000, nowS = Date.now() / 1000 }) {
+  if (!DID_RE.test(viewer)) return { moves: [], ratifies: [], names: new Map() };
+  const cells = placesAround(lat, lon, radiusM);
+  const [mv, rt] = await Promise.all([MOVE, RATIFY].map(async (nsid) =>
+    group((await pool(cells, 6, (c) => linksTo(c.url, "place", 2, nsid))).flatMap((x) => x || []))));
+  const ok = await visibleAmong(viewer, [...new Set([...mv.keys(), ...rt.keys()])]);
+  const read = async (byMaker, nsid) => {
+    const wanted = [];
+    for (const [did, rkeys] of byMaker) if (ok.has(did)) for (const rkey of [...rkeys].sort().reverse().slice(0, PER_BUILDER)) wanted.push({ did, rkey });
+    const values = await pool(wanted, 6, (w) => getRecord(w.did, w.rkey, nsid));
+    return wanted.map((w, k) => ({ ...w, value: values[k] }));
+  };
+  const [moveRecs, ratifyRecs] = await Promise.all([read(mv, MOVE), read(rt, RATIFY)]);
+  const moves = [], ratifies = [];
+  for (const r of moveRecs) { const uri = `at://${r.did}/${MOVE}/${r.rkey}`, m = parseMove(r.value, uri, nowS); if (m && m.chain.at(-1).did === r.did) moves.push({ uri, ...m }); }
+  for (const r of ratifyRecs) { const m = parseRatify(r.value, nowS); if (m) ratifies.push({ did: r.did, uri: `at://${r.did}/${RATIFY}/${r.rkey}`, ...m }); }
+  const inside = new Set([...moves, ...ratifies].flatMap((m) => m.chain.map((e) => e.did)));
+  const hidden = await hiddenAmong(viewer, [...inside].filter((d) => !ok.has(d)));
+  const cut = (m) => ({ ...m, chain: cutChain(m.chain, hidden) });
+  const names = await handlesOf([...ok]);
+  return {
+    moves: moves.map(cut).filter((m) => m.chain.length).map((m) => ({ ...m, uri: m.chain.at(-1).uri })),
+    ratifies: ratifies.map(cut).filter((m) => m.chain.length),
+    names,
+  };
 }
