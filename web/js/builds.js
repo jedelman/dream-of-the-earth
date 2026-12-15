@@ -243,6 +243,7 @@ export function parseRatify(value, nowS = Date.now() / 1000) {
  * - built: the standing chain, root first, each entry with { key, ratifiedBy: [dids], ratifiedAt }. A move stands
  *   while a fresh ratification by someone other than its maker carries it; from the root, each step goes to the
  *   standing child ratified first. Empty while the site itself is only staked.
+ * - tended: [{ did, at }], newest first: the latest each person made or ratified anything there (barn.js).
  * - sketches: fresh proposals that build on the standing tip (or on a staked site), newest first, each
  *   { uri, did, chain, key, since, fade, ghosts } where ghosts are its entries above the standing tip. A proposal
  *   that another one carries on from is left out: it's among that one's ghosts.
@@ -255,9 +256,12 @@ export function whatStands({ moves = [], ratifies = [], nowS = Date.now() / 1000
     return keys;
   };
   const cover = new Map(); // key -> { by: Set(did), at: earliest since }
+  const tended = new Map(); // site key -> Map(did -> latest since)
+  const tend = (root, did, at) => { const m = tended.get(root) || tended.set(root, new Map()).get(root); if (!(m.get(did) >= at)) m.set(did, at); };
   for (const r of ratifies) {
     if (fadeOf(r.since, nowS) <= 0) continue;
     const keys = add(r.chain);
+    tend(keys[0], r.did, r.since);
     r.chain.forEach((e, i) => {
       if (e.did === r.did) return; // nobody ratifies their own move
       const c = cover.get(keys[i]) || { by: new Set(), at: Infinity };
@@ -271,6 +275,7 @@ export function whatStands({ moves = [], ratifies = [], nowS = Date.now() / 1000
     const fade = fadeOf(m.since, nowS);
     if (fade <= 0 || !m.chain.length) continue;
     const keys = add(m.chain), key = keys[keys.length - 1];
+    tend(keys[0], m.chain[m.chain.length - 1].did, m.since);
     if ((byKey.get(key)?.since ?? -Infinity) >= m.since) continue;
     byKey.set(key, { uri: m.chain[m.chain.length - 1].uri, did: m.chain[m.chain.length - 1].did, chain: m.chain, keys, key, since: m.since, fade });
   }
@@ -278,7 +283,7 @@ export function whatStands({ moves = [], ratifies = [], nowS = Date.now() / 1000
   const children = new Map();
   for (const e of entries.values()) if (e.parent) (children.get(e.parent) || children.set(e.parent, []).get(e.parent)).push(e);
   const sites = new Map(); // root key -> { root, built, sketches }
-  for (const e of entries.values()) if (!e.parent) sites.set(e.key, { root: e, built: [], sketches: [] });
+  for (const e of entries.values()) if (!e.parent) sites.set(e.key, { root: e, built: [], sketches: [], tended: [...(tended.get(e.key) ?? [])].map(([did, at]) => ({ did, at })).sort((a, b) => b.at - a.at || (a.did < b.did ? -1 : 1)) });
   const order = (a, b) => cover.get(a.key).at - cover.get(b.key).at || (a.key < b.key ? -1 : 1);
   for (const site of sites.values()) {
     let at = site.root;

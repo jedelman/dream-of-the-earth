@@ -75,6 +75,23 @@ export const sound = {
     tone("sine", 1176, 1174, t + 0.05, 1.4, 0.09);
     tone("sine", 1568, 1565, t + 0.06, 0.9, 0.04);
   },
+  /**
+   * A barn raising's bell (barn.js): a big bronze bell rung n times, its partials a little out of tune with each other
+   * the way a cast bell's are (hum, prime, minor third, fifth, octave).
+   */
+  bell(n = 3) {
+    if (!audio()) return;
+    const t0 = ctx.currentTime;
+    for (let i = 0; i < Math.min(5, n); i++) {
+      const t = t0 + i * 1.3, f = 233;
+      noise(t, 0.04, 0.18, "bandpass", 1800, 1200, 4);
+      tone("sine", f * 0.5, f * 0.499, t, 4.5, 0.16);
+      tone("sine", f, f * 0.999, t, 3.6, 0.2);
+      tone("sine", f * 1.2, f * 1.198, t, 2.8, 0.1);
+      tone("sine", f * 1.5, f * 1.497, t, 2.2, 0.07);
+      tone("sine", f * 2, f * 1.996, t, 1.8, 0.08);
+    }
+  },
   /** A butterfly's two quick chirps. */
   chirp() {
     if (!audio()) return;

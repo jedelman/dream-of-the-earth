@@ -4,11 +4,13 @@
 // go to $OUT (default: this folder; they're gitignored). Usage: node scripts/try-builds/run.mjs [lat lon zoom]
 // PUBLIC=1: the site is public and nobody in it is the viewer's mutual, and the new site is staked for everyone.
 // SIGNEDOUT=1: nobody is signed in (only the arrival and the sheet).
+// MINE=1: half the moves are the viewer's own, so their pattern book fills.
+// RAISING=1: three people tended it in the last day (a barn raising): lanterns, and a bell.
 // WEIRD=1: a twist stands, a sketch adds crystal and a Hull of the Heavens, and the player tries Levitation.
 // Needs Playwright with its Chromium, and map tiles from AWS (through the session proxy, in a cloud sandbox).
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 import { createRequire } from "node:module";
-import { makeRecords, JASON, KIN, CLAUDE } from "./records.mjs";
+import { makeRecords, JASON, KIN, CLAUDE, FERN } from "./records.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const HERE = path.dirname(new URL(import.meta.url).pathname), WEB = path.join(HERE, "../../web"), OUT = process.env.OUT || HERE;
 const types = { ".js": "text/javascript", ".html": "text/html", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css", ".png": "image/png", ".bin": "application/octet-stream" };
@@ -22,9 +24,9 @@ const [lat, lon] = [Number(process.argv[2] || 36.8705), Number(process.argv[3] |
 const PUB = !!process.env.PUBLIC, OUTSIDE = !!process.env.SIGNEDOUT, WEIRD = !!process.env.WEIRD;
 const site = process.env.SITE ? process.env.SITE.split(",").map(Number) : [lat, lon]; // where the site is, if not where you stand
 const upTo = process.env.UPTO ? (process.env.UPTO === "all" ? "all" : Number(process.env.UPTO)) : WEIRD ? 28 : undefined;
-const { recs, place } = makeRecords({ lat: site[0], lon: site[1], everyone: PUB, ...(WEIRD ? { mods: ["m_twist", "m_crystal", "m_astral"] } : {}), ...(upTo ? { upTo } : {}) });
+const { recs, place } = makeRecords({ lat: site[0], lon: site[1], everyone: PUB, ...(WEIRD ? { mods: ["m_twist", "m_crystal", "m_astral"] } : {}), ...(upTo ? { upTo } : {}), raising: !!process.env.RAISING, mine: !!process.env.MINE });
 console.log("records", recs.length, place);
-const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test" };
+const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test", [FERN]: "fern.test" };
 const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
 const b = await chromium.launch({ proxy: { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" }, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const ctx0 = await b.newContext(process.env.PHONE ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
@@ -50,6 +52,8 @@ await ctx.route("https://public.api.bsky.app/**", (r) => {
   if (m === "com.atproto.identity.resolveHandle") return json(r, { did: JASON });
   return json(r, {});
 });
+// Every line the game logs (they fade from the screen in seconds).
+await ctx.addInitScript(() => { window.__log = []; addEventListener("DOMContentLoaded", () => { const box = document.getElementById("log"); if (box) new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) window.__log.push(n.textContent); }).observe(box, { childList: true }); }); });
 const p = await ctx.newPage();
 const errs = []; p.on("pageerror", (e) => errs.push(String(e))); p.on("console", (m) => { if (m.type() === "error" || /builds:/.test(m.text())) errs.push(m.text()); });
 const shot = async (name) => { await p.screenshot({ path: `${OUT}/${name}.png` }); console.log("shot", name); };
@@ -60,7 +64,7 @@ if (process.env.LIVED) { // Lived in (AT=<an ISO time> to set the game's clock):
   console.log("residents:", JSON.stringify(await p.evaluate(() => window.__dream.residents)));
   console.log("errors:", errs.slice(0, 10)); await b.close(); srv.close(); process.exit(0);
 }
-console.log("asked", asked, "hud:", (await p.locator("#act").textContent().catch(() => "")).slice(0, 80));
+console.log("asked", asked, "hud:", (await p.locator("#act").textContent().catch(() => "")).slice(0, 80), "log:", await p.evaluate(() => window.__log));
 await p.keyboard.press("e"); await p.waitForTimeout(2500);
 await p.evaluate(() => { const el = document.getElementById("sheet"); el.scrollTop = 0; });
 await shot("2-sheet");
@@ -75,7 +79,7 @@ if (await ratify.count()) {
 const prop = p.locator("#sheet button", { hasText: "Propose the next pattern" });
 if (await prop.count()) {
   await prop.click(); await p.waitForTimeout(3000);
-  console.log("options:", (await p.locator("#sheet").innerText()).slice(0, 700));
+  { const t = await p.locator("#sheet").innerText(); console.log("options:", t.slice(0, 700), "\nmarked new:", (t.match(/✦ not in your book yet/g) || []).length, "of", (t.match(/Try it/g) || []).length); }
   const tryIt = WEIRD ? p.locator("#sheet li", { hasText: "Levitation" }).locator("button", { hasText: "Try it" }) : p.locator("#sheet button", { hasText: "Try it" }).first();
   await tryIt.click(); await p.waitForTimeout(3000); await shot("4-preview");
   console.log("preview:", (await p.locator("#sheet").innerText()).slice(0, 400));

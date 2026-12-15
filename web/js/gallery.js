@@ -11,6 +11,7 @@ import { hullWords } from "./modulators.js";
 import { skyAt, litWindows, splitPanes, paneColours } from "./livedin.js";
 import { sunDirection } from "./sun.js";
 import { mulberry32 } from "./rng.js";
+import { barnRaising, lanterns } from "./barn.js";
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs = {}, ...kids) => {
@@ -51,6 +52,9 @@ const who = (did) => {
 };
 const whoText = (did) => (handle(did) ? `@${handle(did)}` : "someone");
 const list = (dids) => dids.flatMap((d, i) => (i ? [", ", who(d)] : [who(d)]));
+/** A barn raising there (barn.js), once something stands: who tended it today, or null. */
+const raisingOf = (s) => (s.built.length ? barnRaising(s, Date.now() / 1000) : null);
+const names = (dids) => dids.flatMap((d, i) => (i === 0 ? [who(d)] : [i === dids.length - 1 ? " and " : ", ", who(d)]));
 const ago = (s) => { const d = Math.floor((Date.now() / 1000 - s) / DAY); return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
 const titleOf = (op) => (op === SITE ? "Staked the site" : P?.info(op)?.title ?? op);
 const kind = (s) => (s.built.length > 1 ? "A building" : s.built.length ? "A building site" : "A staked site");
@@ -66,7 +70,10 @@ const crystalMat = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading
 const edgeMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false });
 const ghostEdgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.8, 0.76, 1), transparent: true, opacity: 0.5, depthWrite: false });
 const paneMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }); // windows: lit ones glow
-const SHARED = new Set([solidMat, ghostMat, crystalMat, edgeMat, ghostEdgeMat, paneMat]);
+// Barn raising: paper lanterns that light themselves, on strings down to the rope.
+const lanternMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const stringMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7 });
+const SHARED = new Set([solidMat, ghostMat, crystalMat, edgeMat, ghostEdgeMat, paneMat, lanternMat, stringMat]);
 
 /** The stage a site stands on: sky light, a sun that casts shadows, the ground and the lot. */
 function stageFor(s) {
@@ -140,9 +147,10 @@ function sceneFor(s, withSketch, t = skyTime()) {
   addTris(scene, ghost, ghostMat, 4, box);
   addHulls(scene, astral, t, crystalMat, edgeMat, box, hulls);
   addHulls(scene, ghostAstral, t, ghostMat, ghostEdgeMat, box, hulls);
+  const lit = addLanterns(scene, s, box);
   const c = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
   // Look from lower down at a building that floats or hangs, so the air under it shows.
-  return { scene, centre: c, radius, hulls, tilt: isAloft([...(built?.mods ?? []), ...(over?.mods ?? [])]) ? 0.3 : 0.62, panes: paneMesh, paneTris: panes, windows };
+  return { scene, centre: c, radius, hulls, lanterns: lit, tilt: isAloft([...(built?.mods ?? []), ...(over?.mods ?? [])]) ? 0.3 : 0.62, panes: paneMesh, paneTris: panes, windows };
 }
 
 /**
@@ -169,7 +177,22 @@ function growFor(s, k, frame, t = skyTime()) {
   addTris(grower, g.grow.solid, solidMat, 0, null, g.floor);
   addTris(grower, g.grow.crystal, crystalMat, 3, null, g.floor);
   scene.add(riser, grower);
-  return { scene, centre: frame.centre, radius: frame.radius, tilt: frame.tilt, hulls, riser, grower, growFrom: g.grow.from };
+  const lit = addLanterns(scene, s, null);
+  return { scene, centre: frame.centre, radius: frame.radius, tilt: frame.tilt, hulls, lanterns: lit, riser, grower, growFrom: g.grow.from };
+}
+/** A barn raising's lanterns round a site (the page draws its ground flat at 0), as a group to bob; null if none. */
+function addLanterns(parent, s, box) {
+  const dids = raisingOf(s);
+  if (!dids) return null;
+  const { tris, lines } = lanterns(s.root.side, dids);
+  const g = new THREE.Group(), mesh = new THREE.Mesh(geometryOf(tris), lanternMat);
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute("position", new THREE.Float32BufferAttribute(lines.pos, 3));
+  lg.setAttribute("color", new THREE.Float32BufferAttribute(lines.col, 3));
+  g.add(mesh, new THREE.LineSegments(lg, stringMat));
+  parent.add(g);
+  if (box) { mesh.geometry.computeBoundingBox(); box.union(mesh.geometry.boundingBox); }
+  return g;
 }
 /** Turn a scene's Hulls of the Heavens to the sky at time t. */
 function turnHulls(v, t) {
@@ -296,6 +319,7 @@ function frame(t) {
   }
   if (view && dayspin && !document.hidden) { dayShift = (dayShift + dt * 0.4) % 24; relight(); } // 24 hours a minute
   else if (view && (spinning || t - skyAt_ > 1000)) { skyAt_ = t; relight(); }
+  if (view?.lanterns && !still) view.lanterns.position.y = Math.sin(t / 1000 * 0.7) * 0.6;
   if (view && !still) for (const m of view.hulls) m.position.y = m.userData.hull.centre[1] + Math.sin(t / 1000 * 0.6 + (m.userData.hull.seed % 100)) * 0.8;
   if (growing && view?.riser) {
     const f = still ? 1 : riseEase((t - growing.from) / RISE_MS);
@@ -328,6 +352,27 @@ function pluck(k, weird) {
       o.connect(g).connect(audio.destination);
       o.start(at);
       o.stop(at + 1.2);
+    }
+  } catch { /* no sound is fine */ }
+}
+// A barn raising's bell (sound.js has the game's): a few slow strikes, low and bright, each with a soft knock.
+function bell(n = 3) {
+  if (!audio) return;
+  try {
+    const t0 = audio.currentTime + 0.05;
+    for (let i = 0; i < Math.min(5, Math.max(1, n)); i++) {
+      const at = t0 + i * 1.3;
+      for (const [mult, amp, dur] of [[0.5, 0.05, 4], [1, 0.07, 3.2], [1.2, 0.035, 2], [1.5, 0.03, 1.6], [2, 0.02, 1.2]]) {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = "sine";
+        o.frequency.value = 233 * mult;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(amp, at + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        o.connect(g).connect(audio.destination);
+        o.start(at);
+        o.stop(at + dur + 0.1);
+      }
     }
   } catch { /* no sound is fine */ }
 }
@@ -392,8 +437,13 @@ function makers(s) {
   return [...out];
 }
 
-function select(s, { scroll = false } = {}) {
+function select(s, { scroll = false, byHand = false } = {}) {
   if (growing) { growing = null; $("stepcap").hidden = true; $("grow").textContent = "▶ Watch it grow"; }
+  const raising = raisingOf(s);
+  if (raising && byHand) { // only on a tap or click: browsers keep quiet until then
+    try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { audio = null; }
+    bell(raising.length);
+  }
   current = s;
   showSketch = !s.built.length; // what stands first; a sketch on its own when nothing stands yet
   history.replaceState(null, "", `#${s.root.key}`);
@@ -414,6 +464,9 @@ function paint() {
   $("ftitle").textContent = headline(s);
   $("fmeta").replaceChildren(`${whereOf(s.root)} · ${s.root.side} m across · staked by `, who(s.root.did),
     ` · ${ppl.length} ${ppl.length === 1 ? "maker" : "makers"} · last tended ${ago(lastTouched(s))}`);
+  const raising = raisingOf(s);
+  $("barn").hidden = !raising;
+  if (raising) $("barn").replaceChildren("A barn raising! ", ...names(raising), " have all tended it today, so the lanterns are up.");
   canvas.setAttribute("aria-label", `${headline(s)}, at ${whereOf(s.root)}, turning slowly${showSketch && s.sketches.length ? ", with a sketch over it in lavender" : ""}`);
   $("visit").href = `/?lat=${c.lat.toFixed(5)}&lon=${c.lon.toFixed(5)}&alt=60`;
   $("grow").hidden = s.built.length < 2;
@@ -477,10 +530,11 @@ function cards() {
   $("list").replaceChildren(...sites.map((s) => {
     const img = h("img", { alt: "", width: "360", height: "240", loading: "lazy" });
     const ppl = makers(s);
-    const b = h("button", { class: "card", type: "button", "data-key": s.root.key, "aria-current": "false", onclick: () => select(s, { scroll: true }) },
+    const b = h("button", { class: "card", type: "button", "data-key": s.root.key, "aria-current": "false", onclick: () => select(s, { scroll: true, byHand: true }) },
       img,
       h("span", { class: "t" }, headline(s)),
-      h("span", { class: "m" }, `${whereOf(s.root)} · ${whoText(s.root.did)}${ppl.length > 1 ? ` and ${ppl.length - 1} more` : ""} · ${ago(lastTouched(s))}${s.sketches.length ? ` · ${s.sketches.length} sketch${s.sketches.length === 1 ? "" : "es"}` : ""}`));
+      h("span", { class: "m" }, `${whereOf(s.root)} · ${whoText(s.root.did)}${ppl.length > 1 ? ` and ${ppl.length - 1} more` : ""} · ${ago(lastTouched(s))}${s.sketches.length ? ` · ${s.sketches.length} sketch${s.sketches.length === 1 ? "" : "es"}` : ""}`),
+      raisingOf(s) ? h("span", { class: "barn" }, "✦ a barn raising today") : null);
     b.setAttribute("aria-label", `${headline(s)} at ${whereOf(s.root)}`);
     return h("li", {}, b);
   }));

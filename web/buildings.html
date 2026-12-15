@@ -47,6 +47,8 @@
   .about h2 { margin: 0 0 4px; font-size: 16px; font-weight: normal; color: var(--gold); }
   .about h3 { margin: 16px 0 4px; font-size: 12px; font-weight: normal; color: var(--gold); letter-spacing: .05em; text-transform: uppercase; opacity: .9; }
   .about .meta { margin: 0; font-size: 12px; opacity: .8; }
+  .about p.barn { margin: 6px 0 0; font-size: 12px; color: var(--gold); }
+  .about p.barn[hidden] { display: none; }
   .about ol, .about ul { margin: 0; padding: 0 0 0 0; list-style: none; max-height: 380px; overflow-y: auto; }
   .about li { padding: 6px 0; border-top: 1px solid rgba(255, 211, 77, .14); font-size: 12px; }
   .about li .n { display: inline-block; min-width: 2.2em; opacity: .55; }
@@ -67,6 +69,7 @@
   .card img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; background: #1d1538; }
   .card .t { display: block; padding: 8px 10px 0; color: var(--gold); font-size: 13px; }
   .card .m { display: block; padding: 2px 10px 10px; font-size: 11px; opacity: .78; }
+  .card .barn { display: block; padding: 0 10px 10px; margin-top: -6px; font-size: 11px; color: var(--gold); }
   .empty { grid-column: 1 / -1; max-width: 64ch; padding: 18px; border: 1px dashed var(--line); }
 
   footer { padding: 18px 0 36px; border-top: 1px solid rgba(255, 211, 77, .14); font-size: 11px; opacity: .7; }
@@ -97,6 +100,7 @@
     <div class="about">
       <h2 id="ftitle"></h2>
       <p class="meta" id="fmeta"></p>
+      <p class="barn" id="barn" hidden></p>
       <p class="sky"><span id="skyline"></span> <button id="day" type="button">▶ A day in a minute</button><button id="daynow" type="button" hidden>Now</button></p>
       <div class="row">
         <a id="visit" href="/">Visit it in the game</a>
