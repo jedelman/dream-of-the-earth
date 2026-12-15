@@ -9,6 +9,7 @@ import { layerTransparent } from "./skyshader.js";
 import { M_PER_DEG } from "./plan.js";
 import { modulate, sameMods, astralShape, TREE, GROUND, STAKES, PLINTH } from "./modulators.js";
 import { skyAt, litWindows, splitPanes, paneColours, residents, napping, DARK_PANE } from "./livedin.js";
+import { lanterns } from "./barn.js";
 
 const MAX_SITES = 12; // drawn at once
 const MAX_OPENINGS = 900; // per building
@@ -377,6 +378,21 @@ export function buildBuildings(scene) {
   const ghostEdgeMat = curved(new THREE.LineBasicMaterial({ color: GHOST, transparent: true, opacity: 0.5, depthWrite: false }), "-hullghostedge");
   // Windows: unlit, so a lit one glows at night (livedin.js decides which are lit, from the sky where the site is).
   const paneMat = curved(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), "-buildingpane");
+  // A barn raising's lanterns (barn.js), glowing, and the strings they're tethered by.
+  const lanternMat = curved(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), "-lantern");
+  const stringMat = curved(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7 }), "-lanternstring");
+  function addLanterns(out, site, ground) {
+    if (!site.raising?.length) return;
+    const L = lanterns(site.root.side, site.raising, ground);
+    const m = new THREE.Mesh(geometryOf(L.tris), lanternMat), g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(L.lines.pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(L.lines.col, 3));
+    const strings = new THREE.LineSegments(g, stringMat);
+    m.frustumCulled = strings.frustumCulled = false;
+    out.lanterns = new THREE.Group();
+    out.lanterns.add(m, strings);
+    out.root.add(out.lanterns);
+  }
   let hullsAt = 0, litAt = 0;
   let version = 0;
   const centreOf = (root) => {
@@ -432,6 +448,7 @@ export function buildBuildings(scene) {
     if (!isEmpty(ghost)) { out.ghost = new THREE.Mesh(geometryOf(ghost), ghostMat); out.ghost.frustumCulled = false; out.ghost.renderOrder = 4; root.add(out.ghost); }
     if (!isEmpty(crystal)) { out.crystal = new THREE.Mesh(geometryOf(crystal), crystalMat); out.crystal.frustumCulled = false; out.crystal.renderOrder = 3; root.add(out.crystal); }
     for (const [list, mat, lm] of [[astral, crystalMat, edgeMat], [ghostAstral, ghostMat, ghostEdgeMat]]) for (const a of list) { const m = hullObject(a, Date.now() / 1000, mat, lm); out.hulls.push(m); root.add(m); }
+    addLanterns(out, site, ground);
     layerTransparent(root);
     group.add(root);
     return out;
@@ -472,6 +489,7 @@ export function buildBuildings(scene) {
     for (const a of g.base.astral) { const m = hullObject(a, now, crystalMat, edgeMat); out.hulls.push(m); root.add(m); }
     for (const a of g.rise.astral) { const m = hullObject({ ...a, centre: [a.centre[0], a.centre[1] - g.floor, a.centre[2]] }, now, crystalMat, edgeMat); out.hulls.push(m); riser.add(m); }
     root.add(riser, grower);
+    addLanterns(out, site, (x, z) => world.terrain.heightAt(sw.x + x, sw.z + z));
     layerTransparent(root);
     group.add(root);
     return out;
@@ -480,6 +498,7 @@ export function buildBuildings(scene) {
     group.remove(e.root);
     e.solid?.geometry.dispose();
     e.panes?.geometry.dispose();
+    if (e.lanterns) for (const o of e.lanterns.children) o.geometry.dispose();
     e.ghost?.geometry.dispose();
     e.crystal?.geometry.dispose();
     for (const m of e.hulls) disposeHull(m);
@@ -531,6 +550,7 @@ export function buildBuildings(scene) {
       // The Hulls bob, and every minute turn to where the sky has gone (slowly: the Moon moves half a degree an hour).
       const turn = Date.now() - hullsAt > 60000;
       if (turn) hullsAt = Date.now();
+      for (const e of live.values()) if (e.lanterns) e.lanterns.position.y = Math.sin(t * 0.7 + e.x * 0.01) * 0.6; // they bob
       for (const e of live.values()) for (const m of e.hulls) {
         const a = m.userData.hull;
         m.position.y = a.centre[1] + Math.sin(t * 0.6 + (a.seed % 100)) * 0.8;

@@ -4,11 +4,12 @@
 // buildings.js draws them. Nothing here is stored anywhere but those repos. A site staked for everyone (Jason, 12-15:
 // "allow buildings to be shared to publicly") is shown to anyone, signed in or not, and on the public buildings page.
 import { h } from "./maker.js";
-import { MOVE, RATIFY, SITE, SIDE_DEFAULT, PUBLIC_URL, makeSite, makeMove, makeRatify, parseMove, parseRatify, parseMoveUri, whatStands, canRatify, chainKeys, isPublic } from "./builds.js";
+import { MOVE, RATIFY, SITE, SIDE_DEFAULT, PUBLIC_URL, makeSite, makeMove, makeRatify, parseMove, parseRatify, parseMoveUri, whatStands, canRatify, chainKeys, isPublic, OPS, MODS } from "./builds.js";
 import { planner, freshPlan, M_PER_DEG } from "./plan.js";
 import { discoverBuilds } from "./atproto.js";
 import { MOON_S } from "./artifacts.js";
 import { hullWords } from "./modulators.js";
+import { barnRaising, namesText, newlyRaised, bookTally, BARN_S } from "./barn.js";
 
 const hullText = (seed) => hullWords(seed, Date.now() / 1000);
 
@@ -17,7 +18,8 @@ const rkeyOf = (uri) => String(uri).split("/").pop();
 
 /**
  * hooks: { world(), viewer() (did of whoever's looking), me() (the signed-in did, or null), canBuild() (a promise),
- * here() -> { lat, lon, x, z, ground }, now() (seconds), say(text), chime(), signIn() }. account: account.js's.
+ * here() -> { lat, lon, x, z, ground }, now() (seconds), say(text), chime(), signIn(), bell(n) (a barn raising's),
+ * book() (your pattern book: { [op]: at }), raised({ [op]: at }) (patterns of yours that now stand) }. account: account.js's.
  */
 export function makeBuilder({ buildings, maker, account, hooks }) {
   let found = { moves: [], ratifies: [], names: new Map() };
@@ -25,6 +27,8 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
   let stands = [], busy = false, at = null;
   const shown = new Map(); // site key -> the sketch key shown over it, or "none" for just what stands
   let preview = null; // { site, chain, keys, grown } while choosing a pattern; { stake: { latE6, lonE6, side } } while staking
+  const rung = new Set(); // barn raisings this phone has rung the bell for: site key and the day of the raising
+  const BELL_M = 300; // within earshot
 
   const name = (did) => (did === hooks.me() ? "you" : found.names.get(did) ? `@${found.names.get(did)}` : "someone beyond your mutuals");
   /** Where a public building can be seen by anyone: the buildings page, opened at it. */
@@ -64,13 +68,26 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
     const P = await planner();
     const sites = [];
     const near = (s) => { const p = world.frame.toLocal(s.root.latE6 / 1e6, s.root.lonE6 / 1e6), q = hooks.here(); return Math.hypot(p.x - q.x, p.z - q.z); };
+    // Your pattern book: a move of yours that stands is a pattern you've raised.
+    const fresh = newlyRaised(stands, hooks.me(), hooks.book?.() ?? {});
+    if (Object.keys(fresh).length) hooks.raised?.(fresh);
     for (const s of [...stands].sort((a, b) => near(a) - near(b))) {
       const builtKeys = s.built.map((e) => e.key), built = s.built.length ? P.grow(s.built, builtKeys) : null;
+      // A barn raising: three or more have tended it today. Lanterns go up, and near it a bell rings, once a raising.
+      const raising = s.built.length ? barnRaising(s, nowS) : null;
+      if (raising && near(s) < BELL_M) {
+        const day = `${s.root.key}:${Math.floor(Math.min(...s.tended.filter((t) => raising.includes(t.did)).map((t) => t.at)) / BARN_S)}`;
+        if (!rung.has(day)) {
+          rung.add(day);
+          hooks.bell?.(raising.length);
+          hooks.say(`A barn raising! ${namesText(raising.map(name))} have all tended this building today. The lanterns are up.`);
+        }
+      }
       const pv = preview?.site === s.root.key ? preview : null, sk = pv ? null : sketchShown(s);
       const over = pv ? pv.grown : sk ? P.grow(sk.chain, sk.keys) : null;
       sites.push({
         key: s.root.key, root: s.root, stands: built?.plan ?? null, sketch: over?.plan ?? null, standsMods: built?.mods ?? [], sketchMods: over?.mods ?? [],
-        sig: `${builtKeys.at(-1) ?? ""}|${pv ? `preview:${pv.keys.at(-1)}` : sk?.key ?? ""}`,
+        raising, sig: `${builtKeys.at(-1) ?? ""}|${pv ? `preview:${pv.keys.at(-1)}` : sk?.key ?? ""}|${raising?.join(",") ?? ""}`,
       });
     }
     if (preview?.stake) {
@@ -150,7 +167,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
     const stood = s.built.slice(1).map((e, i) => h("li", {},
       h("span", { class: "who" }, title(e)),
       h("span", { class: "where" }, `by ${name(e.did)} · ratified by ${e.ratifiedBy.map(name).join(", ")}${builtGrown?.steps[i + 1]?.ok === false ? " · had nothing to work on" : ""}`)));
-    const sk = sketchShown(s);
+    const sk = sketchShown(s), raising = s.built.length ? barnRaising(s, hooks.now()) : null;
     const sketches = s.sketches.map((x) => {
       const what = x.ghosts.map((e) => (e.op === SITE ? "staking the site" : title(e)));
       const mine = parseMoveUri(x.uri)?.did === me && signedIn;
@@ -180,6 +197,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
       h("h2", {}, s.built.length > 1 ? "A building" : s.built.length ? "A building site" : "A staked site"),
       h("p", { class: "small" }, `Staked by ${name(s.root.did)}, ${s.root.side} m across. ${s.built.length ? `${s.built.length - 1} pattern${s.built.length === 2 ? " stands" : "s stand"}.` : "Nobody else has ratified it yet, so it's a sketch."}${sk ? " The lavender glow is a sketch: what it would add or change." : ""}`),
       open ? h("p", { class: "small public" }, "Public: anyone can see this site and build on it, here and on the buildings page, with the handles of everyone who did.") : null,
+      raising ? h("p", { class: "small public" }, `A barn raising: ${namesText(raising.map(name))} have all tended it today, so the lanterns are up, one colour for each.`) : null,
       open ? h("div", { class: "row" },
         act("Share", null, () => shareLink(s, msg), msg),
         h("a", { href: linkTo(s), target: "_blank", rel: "noopener" }, "See it on the buildings page")) : null,
@@ -193,6 +211,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
           tendable ? act("Tend what stands", null, async () => { await ratify(chainShownBuilt(s)); hooks.chime(); hooks.say("You tend the building: what others made here stands another moon."); siteSheet(key); }, msg) : null)
         : h("div", { class: "row" }, h("button", { class: "go", onclick: () => hooks.signIn() }, "Sign in to build")),
       msg,
+      signedIn ? h("p", { class: "small" }, `Your pattern book: ${bookTally(hooks.book?.() ?? {}, OPS, MODS).words}. A pattern goes in it when a move of yours stands.`) : null,
       h("p", { class: "small" }, `Each move is one of Christopher Alexander's patterns from A Pattern Language, grown by street-smarts, or one of the impossible things, which bend the space the building stands in. A sketch is a ghost until someone other than its maker ratifies it; then it stands for a moon, and anyone can tend it for another. Where two sketches compete, the first ratified stands. ${open ? "Everyone's moves here are shown, except from people you've blocked or muted, and a move counts only while its maker's own repo holds it." : "Only your mutuals' moves are shown."}`),
     ]);
   }
@@ -204,8 +223,9 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
     const P = await planner(), base = chainShown(s), grown = P.grow(base, chainKeys(base)), used = new Set(base.map((e) => e.op));
     const options = P.options(grown).sort((a, b) => used.has(a.op) - used.has(b.op)); // patterns not yet used here first
     const msg = msgEl();
+    const book = hooks.book?.() ?? {};
     const item = (o) => h("li", {},
-      h("span", { class: "who" }, o.title),
+      h("span", { class: "who" }, o.title, book[o.op] == null ? h("span", { class: "new" }, " ✦ not in your book yet") : null),
       h("span", { class: "what" }, `${used.has(o.op) ? "Again: " : ""}${o.about}`),
       h("div", { class: "row" }, h("button", { class: "go", onclick: () => chooseSheet(key, base, o) }, "Try it")));
     const items = options.filter((o) => !o.impossible).map(item), weird = options.filter((o) => o.impossible).map(item);

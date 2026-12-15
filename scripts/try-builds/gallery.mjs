@@ -4,7 +4,7 @@
 // LIVED=n to see the nth building under its sky through a day. GROW=n to watch the nth building grow, with a screenshot of the stage every moment or so.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 import { createRequire } from "node:module";
-import { makeRecords, JASON, KIN, CLAUDE } from "./records.mjs";
+import { makeRecords, JASON, KIN, CLAUDE, FERN } from "./records.mjs";
 import { PUBLIC_URL } from "../../web/js/builds.js";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const HERE = path.dirname(new URL(import.meta.url).pathname), WEB = path.join(HERE, "../../web"), OUT = process.env.OUT || HERE;
@@ -22,11 +22,11 @@ const recs = EMPTY ? [] : WEIRD ? [
   ...makeRecords({ lat: -33.87, lon: 151.21, side: 180, everyone: true, upTo: 20, mods: ["m_hang"] }).recs, // a sketch of hanging it
   ...makeRecords({ lat: 35.68, lon: 139.69, everyone: true, upTo: "all", mods: ["m_levitate", "m_astral"] }).recs, // floating, and a Hull
 ] : [
-  ...makeRecords({ lat: 36.8705, lon: -76.2995, everyone: true }).recs, // Norfolk: built up to step 20, a sketch on top
+  ...makeRecords({ lat: 36.8705, lon: -76.2995, everyone: true, raising: !!process.env.RAISING }).recs, // Norfolk: built up to step 20, a sketch on top (RAISING=1: a barn raising)
   ...makeRecords({ lat: -33.87, lon: 151.21, side: 180, everyone: true, upTo: 6, seq: 9 }).recs, // Sydney: a smaller one
   ...makeRecords({ lat: 51.5, lon: -0.12 }).recs, // London: mutuals only, never on the page
 ];
-const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test" };
+const HANDLES = { [JASON]: "jason.test", [KIN]: "kin.test", [CLAUDE]: "claude.test", [FERN]: "fern.test" };
 const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
 const b = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const ctx = await b.newContext(process.env.PHONE ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });

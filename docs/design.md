@@ -1939,6 +1939,21 @@ maker affirms it. That's your research-watch rule, "only trust independent agree
     sunny day. At most eight a site, placed from the site's seed and each square's id, so everyone sees the same ones.
     In the game they're ordinary critters (`critters.js`): they wander only their square, can be startled or
     befriended, and birds roost at night. The page doesn't draw them: at its scale they'd be specks.
+- **Barn raising (12-15).** The fourth of Jason's picks (`barn.js`, pure, tested in Node).
+  - **Lanterns.** When three or more people have tended a building in the last day (made a move there, or ratified
+    one: `whatStands` keeps the latest each did, as `tended`), paper lanterns go up all round its rope, 6 to 10 m up on
+    strings, bobbing. One colour for each of them: everyone has their own hue from their did, but two people's can all
+    but match, so at a raising the first (by hue) keeps theirs and the rest go evenly round the wheel. The lanterns
+    stand once the building does (on a site that's only staked, nothing's raised yet).
+  - **A bell.** In the game, within 300 m of a raising, a bell rings a strike for each of them (up to five), once a
+    raising, and the log says who: "A barn raising! @a, @b and @c have all tended this building today." On the
+    buildings page the card says "✦ a barn raising today", the building has its lanterns, and the bell rings when you
+    choose it (browsers keep quiet until you've tapped something, so not on opening the page).
+  - **The pattern book.** Each of your moves that stands puts its pattern in your book, dated when it was first
+    ratified. The site sheet says how far it's got ("patterns raised 12 of 39", and "impossible things 2 of 5" once
+    there are some), and proposing marks the patterns you haven't raised yet ("✦ not in your book yet"). The book is
+    `patterns` in your atlas record (`{ key, at }`, the operator name, checked against `^[a-z][a-z0-9_]{1,63}$`), read
+    only from your own repo, so it follows you to any device. Nothing referees it: it's your book.
 - **Not done yet**: building together live over Jetstream; renewing your own sketches; ratifying part of a sketch;
   a list of sites anywhere (like the cairns list). Whether every browser grows byte-identical plans is
   **(unverified)**: tested in Node and headless Chromium only. One engine oddity, untouched: Four-Story Limit can run

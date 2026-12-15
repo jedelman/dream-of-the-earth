@@ -35,6 +35,8 @@ import { buildGlints } from "./glints.js";
 import { buildCairns } from "./cairns.js";
 import { buildBuildings } from "./buildings.js";
 import { makeBuilder } from "./builder.js";
+import { bookTally } from "./barn.js";
+import { OPS, MODS } from "./builds.js";
 import { discover, discoverWorld, didOf, handlesOf, getRecord, currentIntents, visibleAmong, setMuted, isBot, pigeonsFor } from "./atproto.js";
 import { PIGEON_NSID, makePigeon, parsePigeon, arrivalOf, flownOff } from "./pigeons.js";
 import { buildPigeonFx } from "./pigeonfx.js";
@@ -406,14 +408,14 @@ const capital = (s) => s[0].toUpperCase() + s.slice(1);
 // ---- Your atlas: shrines you've found, to travel back to (11-09). Kept on the device and, signed in, in your repo
 // (Jason: "I'm okay with publishing the atlas to the repo!"), so it follows you. ----
 const ATLAS_KEY = "dream.atlas";
-const atlasStored = (() => { try { const v = JSON.parse(localStorage.getItem(ATLAS_KEY) || "{}") || {}; return parseAtlasRecord(makeAtlasRecord(v.shrines || {}, 0, { nodes: v.nodes || {}, marks: v.marks || {}, basins: v.basins || {}, seen: v.seen || [], ways: v.ways || {}, springs: v.springs || {} })); } catch { return { shrines: {}, nodes: {}, marks: {}, basins: {}, seen: new Set(), ways: {}, springs: {} }; } })();
+const atlasStored = (() => { try { const v = JSON.parse(localStorage.getItem(ATLAS_KEY) || "{}") || {}; return parseAtlasRecord(makeAtlasRecord(v.shrines || {}, 0, { nodes: v.nodes || {}, marks: v.marks || {}, basins: v.basins || {}, seen: v.seen || [], ways: v.ways || {}, springs: v.springs || {}, patterns: v.patterns || {} })); } catch { return { shrines: {}, nodes: {}, marks: {}, basins: {}, seen: new Set(), ways: {}, springs: {}, patterns: {} }; } })();
 const found = atlasStored.shrines;
 /** The ley nodes (by index) and landmarks (by name) you've been to, and the basins you know (by key), with when you first
  *  were (s). */
-const been = { nodes: atlasStored.nodes, marks: atlasStored.marks, basins: atlasStored.basins, seen: atlasStored.seen, ways: atlasStored.ways, springs: atlasStored.springs };
+const been = { nodes: atlasStored.nodes, marks: atlasStored.marks, basins: atlasStored.basins, seen: atlasStored.seen, ways: atlasStored.ways, springs: atlasStored.springs, patterns: atlasStored.patterns };
 const placesFound = () => Object.keys(found).length + Object.keys(been.nodes).length + Object.keys(been.marks).length;
 function keepAtlas() {
-  try { localStorage.setItem(ATLAS_KEY, JSON.stringify({ shrines: found, nodes: been.nodes, marks: been.marks, basins: been.basins, seen: [...been.seen], ways: been.ways, springs: been.springs })); } catch { /* private mode */ }
+  try { localStorage.setItem(ATLAS_KEY, JSON.stringify({ shrines: found, nodes: been.nodes, marks: been.marks, basins: been.basins, seen: [...been.seen], ways: been.ways, springs: been.springs, patterns: been.patterns })); } catch { /* private mode */ }
   atlasView?.refresh(placesFound());
   globe.setShrines(foundList());
 }
@@ -2657,6 +2659,10 @@ const builder = makeBuilder({
     say: (text) => logLine(text, "artifact"),
     chime: () => sound.chime(),
     signIn: () => maker.openSignIn(),
+    // Barn raising and the pattern book (barn.js): a bell for a raising near you, and patterns of yours that now stand.
+    bell: (n) => sound.bell(n),
+    book: () => been.patterns,
+    raised: (fresh) => { Object.assign(been.patterns, fresh); keepAtlas(); },
   },
 });
 // Your creature's editor, under its name in the top-right stack. While it's open the camera turns to face the creature.
@@ -2878,7 +2884,7 @@ atlasView = buildAtlas({
     seen: () => been.seen,
     tally: () => {
       const n = (o) => Object.keys(o).length, marks = n(been.marks), known = n(been.basins);
-      return [`Shrines ${n(found)}`, `ley nodes ${n(been.nodes)}`, `landmarks ${marks} of ${LANDMARKS.length}`, `river basins ${known}${basinTotal() ? ` of ${basinTotal()}` : ""}`, `waymarks ${n(been.ways)}`, `springs ${n(been.springs)}${allQuests().length ? ` of ${allQuests().length}` : ""}`].join(" · ");
+      return [`Shrines ${n(found)}`, `ley nodes ${n(been.nodes)}`, `landmarks ${marks} of ${LANDMARKS.length}`, `river basins ${known}${basinTotal() ? ` of ${basinTotal()}` : ""}`, `waymarks ${n(been.ways)}`, `springs ${n(been.springs)}${allQuests().length ? ` of ${allQuests().length}` : ""}`, bookTally(been.patterns, OPS, MODS).words].join(" · ");
     },
     // A clear spot, in words: the river basin if you know it, the sea, or a basin you haven't come to know.
     spotWords: async (lat, lon) => {
@@ -2947,8 +2953,8 @@ const mapping = createKept({
   push: () => account.putAtlas(makeAtlasRecord(found, Date.now(), been)),
   async pull() {
     const remote = parseAtlasRecord(await account.getAtlas());
-    const merged = mergeAtlas(found, remote?.shrines), mergedBeen = { nodes: mergeBeen(been.nodes, remote?.nodes), marks: mergeBeen(been.marks, remote?.marks), basins: mergeBeen(been.basins, remote?.basins), seen: mergeSeen(been.seen, remote?.seen), ways: mergeBeen(been.ways, remote?.ways), springs: mergeBeen(been.springs, remote?.springs) };
-    if (atlasKey(merged, mergedBeen) !== atlasKey(found, been)) { Object.assign(found, merged); for (const k of ["nodes", "marks", "basins", "ways", "springs"]) Object.assign(been[k], mergedBeen[k]); for (const c of mergedBeen.seen) been.seen.add(c); keepAtlas(); }
+    const merged = mergeAtlas(found, remote?.shrines), mergedBeen = { nodes: mergeBeen(been.nodes, remote?.nodes), marks: mergeBeen(been.marks, remote?.marks), basins: mergeBeen(been.basins, remote?.basins), seen: mergeSeen(been.seen, remote?.seen), ways: mergeBeen(been.ways, remote?.ways), springs: mergeBeen(been.springs, remote?.springs), patterns: mergeBeen(been.patterns, remote?.patterns) };
+    if (atlasKey(merged, mergedBeen) !== atlasKey(found, been)) { Object.assign(found, merged); for (const k of ["nodes", "marks", "basins", "ways", "springs", "patterns"]) Object.assign(been[k], mergedBeen[k]); for (const c of mergedBeen.seen) been.seen.add(c); keepAtlas(); }
     if (!remote || atlasKey(found, been) !== atlasKey(remote.shrines, remote)) await account.putAtlas(makeAtlasRecord(found, Date.now(), been));
   },
 });
