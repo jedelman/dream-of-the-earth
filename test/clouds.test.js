@@ -365,3 +365,30 @@ test("lake breezes: a big lake is a shore to the breezes, and the monsoon still 
   assert.match(lakeBreezeLine("night", "", 1), /across the lake/);
   assert.notEqual(lakeBreezeLine("day", "Storsjön", 0), lakeBreezeLine("day", "Storsjön", 1));
 });
+
+test("night storms over big warm lakes: the land breezes meet over the middle, in the tropics", async () => {
+  const { weatherAt, lakeStorm, lakeStormed, lakeBreezeHere, lakeBreezeLine, seaBreeze, BREEZE_FAR } = await import("../web/js/weather.js");
+  // Lake Victoria's latitude and longitude, 00:00 UTC (02:12 local solar time at 33° E).
+  const night = seaBreeze(-1, 33, Date.UTC(2026, 11, 15, 0) / 1000), noon = seaBreeze(-1, 33, Date.UTC(2026, 11, 15, 10) / 1000);
+  assert.ok(lakeStorm(-BREEZE_FAR, BREEZE_FAR, night, -1) > 0.9, "mid-lake, far from every shore");
+  assert.ok(lakeStorm(-20, BREEZE_FAR, night, -1) > 0.9);
+  assert.equal(lakeStorm(-3, BREEZE_FAR, night, -1), 0, "near the shore the breeze is still blowing out");
+  assert.equal(lakeStorm(5, BREEZE_FAR, night, -1), 0, "the shores stay clear");
+  assert.equal(lakeStorm(-20, -20, night, -1), 0, "the sea isn't a lake");
+  assert.equal(lakeStorm(-20, BREEZE_FAR, noon, -1), 0, "by day the breeze blows the other way");
+  assert.equal(lakeStorm(-20, BREEZE_FAR, seaBreeze(46, 0, Date.UTC(2026, 6, 1, 2) / 1000), 46), 0, "too cool: Lake Erie's nights don't storm");
+  // In weatherAt: storms over the lake at night, more than with no lake there.
+  const flat = () => 1134, inland = () => BREEZE_FAR, mean = (lakeShore) => {
+    let s = 0, n = 0;
+    for (let d = 1; d <= 30; d++) for (let lat = -1.5; lat <= -0.5; lat += 0.1) { s += weatherAt(lat, 33, Date.UTC(2026, 10, d, 0) / 1000, flat, inland, null, lakeShore).storm; n++; }
+    return s / n;
+  };
+  assert.ok(mean(() => -40) > mean(null) + 0.1, `${mean(() => -40)} vs ${mean(null)}`);
+  assert.deepEqual(lakeStormed(0.3, 0.1, 0), [0.3, 0.1]);
+  // The log: "storm" ahead of the plain night breeze, only in warm air.
+  assert.equal(lakeBreezeHere(-30, BREEZE_FAR, night, -1), "storm");
+  assert.equal(lakeBreezeHere(-10, BREEZE_FAR, night, 46), "night");
+  assert.equal(lakeBreezeHere(-10, BREEZE_FAR, night), "night", "no latitude given: no storms");
+  assert.match(lakeBreezeLine("storm", "Lake Victoria", 0), /every shore of Lake Victoria/);
+  assert.match(lakeBreezeLine("storm", "", 1), /over the lake\.$/);
+});

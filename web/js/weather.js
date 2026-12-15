@@ -159,15 +159,40 @@ export function valleyLine(i = 0) {
  * nearest shore of the sea or a big lake; coast: km to the sea's alone (land +); b: seaBreeze(). Only where the lake is
  * the nearer water by a clear margin, so a sea coast's breeze isn't called a lake's.
  */
-export function lakeBreezeHere(shore, coast, b) {
+export function lakeBreezeHere(shore, coast, b, lat = 90) {
+  if (lakeStorm(shore, coast, b, lat) > 0.5) return "storm";
   if (!(shore < coast - 2) || shore <= -BREEZE_FAR) return null;
   if (b.day > 0.6 && shore > -25 && shore < Math.min(25, b.front)) return "day";
   if (b.night > 0.35 && shore < -2 && shore > -25) return "night";
   return null;
 }
+// Night storms over big warm lakes (12-15, overnight; the 12-14 log's "Left open": "Lake Victoria's famous night storms
+// over the water"). At night the land breezes blow off every shore of a big lake at once, so out over the middle they
+// meet with nowhere to go but up, and where the water is warm (the tropics) that rising air grows thunderstorms, all
+// night and into the small hours, while the shores stay clear. Only on a lake (the nearer water, as the breezes judge
+// it), from LAKE_STORM_KM out, so a lake has to be some 15 km across or more to make one, and only in warm air.
+export const LAKE_STORM_KM = [6, 16]; // km from the shore: the meeting starts, and is complete
+export const LAKE_STORM_LAT = [16, 30]; // degrees from the equator: warm enough, and too cool
+/** How strongly the night breezes meet over a big warm lake here (0..1). shore, coast, b as lakeBreezeHere. */
+export function lakeStorm(shore, coast, b, lat) {
+  if (!(shore < coast - 2) || !(shore < 0)) return 0;
+  return Math.min(1, b.night / 0.6) * smoothstep(LAKE_STORM_KM[0], LAKE_STORM_KM[1], -shore) * (1 - smoothstep(LAKE_STORM_LAT[0], LAKE_STORM_LAT[1], Math.abs(lat)));
+}
+/** Cover and storm with a big lake's night storms (k: lakeStorm()), in cells, as the breezes' line. */
+export function lakeStormed(cover, storm, k, cell = 1) {
+  if (k <= 0) return [cover, storm];
+  const c = Math.min(1, cover + 0.45 * k);
+  return [c, Math.min(1, storm + 0.75 * k * smoothstep(0.5, 0.85, c) * cell)];
+}
+
 /** What the log says of a lake breeze (name: the lake's own, as "Lake Erie" or "Storsjön", if it has one; i: a seed, for the wording). */
 export function lakeBreezeLine(kind, name, i = 0) {
   const lake = name || "the lake";
+  if (kind === "storm")
+    return [
+      `The night breezes are blowing off every shore of ${lake} at once, and out here they meet over the warm water and rise: thunderstorms are building over the lake.`,
+      `The shores are clear tonight, but out over ${lake} the land breezes have met, and the warm water is feeding them. Storms are growing over the lake.`,
+    ][Math.abs(i) % 2];
   if (kind === "night")
     return [
       `The shores have cooled faster than the water tonight, and a land breeze is blowing out over ${lake}.`,
@@ -267,7 +292,11 @@ export function weatherAt(lat, lon, unixSeconds, broad = null, coast = null, hei
   const cell = smoothstep(0.45, 0.75, sampleWrap2(f, WEATHER_SIZE, qx / 37 + 0.71, qz / 37 + 0.71));
   let storm = (smoothstep(0.7, 0.88, n) * tropic * 0.9 + smoothstep(0.8, 0.95, n) * (1 - tropic) * 0.5) * cell;
   if (!broad) return { n, cover, storm, base: CLOUD_BASE, top: CLOUD_BASE + 1200 + 2800 * cover + 6000 * storm };
-  if (coast) [cover, storm] = breezed(cover, storm, lat, lakeShore ? lakeShore(lat, lon) : shore, seaBreeze(lat, lon, unixSeconds), cell);
+  if (coast) {
+    const ls = lakeShore ? lakeShore(lat, lon) : shore, b = seaBreeze(lat, lon, unixSeconds);
+    [cover, storm] = breezed(cover, storm, lat, ls, b, cell);
+    [cover, storm] = lakeStormed(cover, storm, lakeStorm(ls, shore, b, lat), cell);
+  }
   const here = Math.max(0, broad(lat, lon));
   if (height) [cover, storm] = valleyed(cover, storm, lat, Math.max(0, height(lat, lon)) - here, valleyWind(lat, lon, unixSeconds), cell);
   const base = CLOUD_BASE + here; // the base rides the broad land; peaks poke up into it

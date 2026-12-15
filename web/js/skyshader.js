@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON } from "./weather.js";
+import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON, LAKE_STORM_KM, LAKE_STORM_LAT } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -154,6 +154,18 @@ const fragmentShader = /* glsl */ `
       cover = min(1.0, cover * mul + 0.5 * line + 0.3 * off);
       float cellv = line > 0.01 ? smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r) : 0.0;
       storm = min(1.0, storm * mul + 0.6 * line * smoothstep(0.55, 0.9, cover) * (1.0 - smoothstep(28.0, 40.0, abs(lat))) * cellv);
+    }
+    // Night storms over big warm lakes (12-15, as weather.js): the land breezes off every shore meet out over the water
+    // and rise, and in the tropics they grow thunderstorms there through the night. Only where a lake is the nearer water.
+    if (shore < 0.0 && shore < coast - 2.0) {
+      float hour = mod(uUtcH + (uLon0 + xz.x / uKx) / 15.0, 24.0);
+      float season = smoothstep(0.35, 0.85, cos(radians(lat - uDecl)));
+      float knight = season * (hour < 12.0 ? 1.0 - smoothstep(6.0, 9.0, hour) : smoothstep(21.0, 24.0, hour));
+      float k = knight * smoothstep(${LAKE_STORM_KM[0].toFixed(1)}, ${LAKE_STORM_KM[1].toFixed(1)}, -shore) * (1.0 - smoothstep(${LAKE_STORM_LAT[0].toFixed(1)}, ${LAKE_STORM_LAT[1].toFixed(1)}, abs(lat)));
+      if (k > 0.0) {
+        cover = min(1.0, cover + 0.45 * k);
+        storm = min(1.0, storm + 0.75 * k * smoothstep(0.5, 0.85, cover) * smoothstep(0.45, 0.75, texture(tWeather, q / 37.0 + 0.71).r));
+      }
     }
     // Valley winds (as weather.js): on a sunny afternoon the air climbs the slopes and cumulus caps the ridges and
     // peaks (storms in warm air), the valleys between stay clear; at night it drains down and the summits clear.
