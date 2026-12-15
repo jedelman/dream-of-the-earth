@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "org.jason-edelman.dream.move",
-  "description": "A move in a Dream of the Earth building: staking a site (op 'site') or applying one of Christopher Alexander's patterns to it, as street-smarts' engine does. Kept in the maker's repo; found by the backlink index through its place, only from mutuals. A building travels as its moves and every phone grows the same plan from them. A move is a sketch (a ghost) until someone other than its maker ratifies it (org.jason-edelman.dream.ratify), and it stands while a fresh ratification carries it. It fades after a lunar month unless renewed.",
+  "description": "A move in a Dream of the Earth building: staking a site (op 'site') or applying one of Christopher Alexander's patterns to it, as street-smarts' engine does. Kept in the maker's repo; found by the backlink index through its place: only from mutuals, unless its site is public (then from anyone, and listed on the public buildings page). A building travels as its moves and every phone grows the same plan from them. A move is a sketch (a ghost) until someone other than its maker ratifies it (org.jason-edelman.dream.ratify), and it stands while a fresh ratification carries it. It fades after a lunar month unless renewed.",
   "defs": {
     "main": {
       "type": "record",
@@ -30,6 +30,12 @@
             "type": "string",
             "format": "at-uri",
             "description": "Moves on a site: the site's record (the chain's root)."
+          },
+          "public": {
+            "type": "string",
+            "format": "uri",
+            "const": "https://dream-of-the-earth.jason-edelman.org/buildings",
+            "description": "Present exactly when the site is public (staked for everyone): the public buildings page's address, which the backlink index lists the record under. A record's maker chooses it by building there."
           },
           "op": {
             "type": "string",
@@ -173,6 +179,12 @@
           "minimum": 80,
           "maximum": 240,
           "description": "Root only: the site's side in metres (a square, north-up)."
+        },
+        "public": {
+          "type": "string",
+          "format": "uri",
+          "const": "https://dream-of-the-earth.jason-edelman.org/buildings",
+          "description": "Root only: present when the site is public. Part of the site's key, so a site can't be made public later."
         }
       }
     }

@@ -48,6 +48,12 @@ the latest file in `conversations/`.
   - **Whose things we show:** `allowed()` in `intents.js`, for cairns and creatures alike: mutuals only, no block
     either way (direct or by list), accounts Bluesky still serves, nothing Bluesky's moderation hides
     (`!hide`/`!takedown`/`!suspend`), nothing you've muted.
+  - **Public buildings (Jason, 12-15):** "let's (a) allow buildings to be shared to publicly and (b) create a page
+    (html/js) of public buildings." The one place that isn't mutuals only: a building site staked for "Everyone", and
+    every record on it, is shown to anyone who may see its makers (`passes()`: no block, served, not hidden, not
+    muted), signed out too, and on `/buildings`. Each record on a public site declares it (`public`), so each maker
+    chooses it; a site's choice can't change after staking. On a public site a move counts only while its maker's own
+    repo vouches for it (`vouchedChain`). See "Public buildings" in `docs/design.md`.
 - **The world is computed.** The same data plus the same seed gives the same world on every phone. Nothing
   random without a place-derived seed, and no `Math.random` in world generation.
 - **Untrusted peers.** Avatars, voices and datagrams from other players are parsed against hard caps (256

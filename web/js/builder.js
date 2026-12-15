@@ -1,9 +1,10 @@
 // The builder: building sites around you, what stands on each and what's sketched, and the sheet where you stake a
 // site, propose the next pattern, and ratify someone else's sketch. Jason, 12-15: "Collaborative architecture - propose
 // and ratify!" Records live in each player's own repo (builds.js), plans grow in street-smarts' engine (plan.js), and
-// buildings.js draws them. Nothing here is stored anywhere but those repos.
+// buildings.js draws them. Nothing here is stored anywhere but those repos. A site staked for everyone (Jason, 12-15:
+// "allow buildings to be shared to publicly") is shown to anyone, signed in or not, and on the public buildings page.
 import { h } from "./maker.js";
-import { MOVE, RATIFY, SITE, SIDE_DEFAULT, makeSite, makeMove, makeRatify, parseMove, parseRatify, parseMoveUri, whatStands, canRatify, chainKeys } from "./builds.js";
+import { MOVE, RATIFY, SITE, SIDE_DEFAULT, PUBLIC_URL, makeSite, makeMove, makeRatify, parseMove, parseRatify, parseMoveUri, whatStands, canRatify, chainKeys, isPublic } from "./builds.js";
 import { planner, freshPlan, M_PER_DEG } from "./plan.js";
 import { discoverBuilds } from "./atproto.js";
 import { MOON_S } from "./artifacts.js";
@@ -23,6 +24,15 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
   let preview = null; // { site, chain, keys, grown } while choosing a pattern; { stake: { latE6, lonE6, side } } while staking
 
   const name = (did) => (did === hooks.me() ? "you" : found.names.get(did) ? `@${found.names.get(did)}` : "someone beyond your mutuals");
+  /** Where a public building can be seen by anyone: the buildings page, opened at it. */
+  const linkTo = (s) => `${PUBLIC_URL}#${s.root.key}`;
+  async function shareLink(s, msg) {
+    const url = linkTo(s);
+    try {
+      if (navigator.share) { await navigator.share({ title: "A building in the Dream of the Earth", url }); return; }
+    } catch (e) { if (e?.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(url); msg.textContent = `Link copied: ${url}`; } catch { msg.textContent = url; }
+  }
   const allMoves = () => {
     const byUri = new Map(found.moves.filter((m) => !gone.has(m.uri)).map((m) => [m.uri, m]));
     for (const [uri, m] of mineMoves) if (!byUri.has(uri)) byUri.set(uri, m);
@@ -69,8 +79,8 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
 
   /** Look again around (lat, lon). */
   async function refresh() {
-    const viewer = hooks.viewer(), q = hooks.here();
-    if (!viewer || !q || busy) return;
+    const viewer = hooks.viewer(), q = hooks.here(); // no viewer: public sites only
+    if (!q || busy) return;
     busy = true;
     at = { lat: q.lat, lon: q.lon, t: hooks.now() };
     try {
@@ -162,10 +172,14 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
             siteSheet(key);
           }, msg) : null));
     });
-    const tendable = s.built.some((e) => e.did !== me);
+    const tendable = s.built.some((e) => e.did !== me), open = !!s.root.public;
     show([
       h("h2", {}, s.built.length > 1 ? "A building" : s.built.length ? "A building site" : "A staked site"),
       h("p", { class: "small" }, `Staked by ${name(s.root.did)}, ${s.root.side} m across. ${s.built.length ? `${s.built.length - 1} pattern${s.built.length === 2 ? " stands" : "s stand"}.` : "Nobody else has ratified it yet, so it's a sketch."}${sk ? " The lavender glow is a sketch: what it would add or change." : ""}`),
+      open ? h("p", { class: "small public" }, "Public: anyone can see this site and build on it, here and on the buildings page, with the handles of everyone who did.") : null,
+      open ? h("div", { class: "row" },
+        act("Share", null, () => shareLink(s, msg), msg),
+        h("a", { href: linkTo(s), target: "_blank", rel: "noopener" }, "See it on the buildings page")) : null,
       s.sketches.length ? h("h3", {}, `Sketches (${s.sketches.length})`) : null,
       s.sketches.length ? h("ul", { class: "builds" }, sketches) : null,
       stood.length ? h("details", { class: "builds" }, h("summary", {}, `What stands (${stood.length} pattern${stood.length === 1 ? "" : "s"})`), h("ul", { class: "builds" }, stood)) : null,
@@ -176,7 +190,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
           tendable ? act("Tend what stands", null, async () => { await ratify(chainShownBuilt(s)); hooks.chime(); hooks.say("You tend the building: what others made here stands another moon."); siteSheet(key); }, msg) : null)
         : h("div", { class: "row" }, h("button", { class: "go", onclick: () => hooks.signIn() }, "Sign in to build")),
       msg,
-      h("p", { class: "small" }, "Each move is one of Christopher Alexander's patterns from A Pattern Language, grown by street-smarts. A sketch is a ghost until someone other than its maker ratifies it; then it stands for a moon, and anyone can tend it for another. Where two sketches compete, the first ratified stands. Only your mutuals' moves are shown."),
+      h("p", { class: "small" }, `Each move is one of Christopher Alexander's patterns from A Pattern Language, grown by street-smarts. A sketch is a ghost until someone other than its maker ratifies it; then it stands for a moon, and anyone can tend it for another. Where two sketches compete, the first ratified stands. ${open ? "Everyone's moves here are shown, except from people you've blocked or muted, and a move counts only while its maker's own repo holds it." : "Only your mutuals' moves are shown."}`),
     ]);
   }
   const chainShownBuilt = (s) => s.built.map(({ ratifiedBy, ratifiedAt, key, parent, ...e }) => e);
@@ -216,6 +230,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
     show([
       h("h2", {}, o.title),
       h("p", {}, o.about),
+      isPublic(base) ? h("p", { class: "small public" }, "This site is public: your move and your handle will be shown to anyone, here and on the buildings page.") : null,
       o.source?.url ? h("p", { class: "small" }, h("a", { href: o.source.url, target: "_blank", rel: "noopener" }, o.source.display)) : null,
       outcome,
       h("div", { class: "row" },
@@ -240,7 +255,7 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
   async function stakeSheet() {
     const q = hooks.here();
     const msg = msgEl();
-    let side = SIDE_DEFAULT;
+    let side = SIDE_DEFAULT, everyone = false;
     const corner = () => {
       const lat = q.lat - side / 2 / M_PER_DEG, lon = q.lon - side / 2 / (M_PER_DEG * Math.max(0.05, Math.cos((q.lat * Math.PI) / 180)));
       return { lat, lon, latE6: Math.round(lat * 1e6), lonE6: Math.round(lon * 1e6) };
@@ -254,22 +269,34 @@ export function makeBuilder({ buildings, maker, account, hooks }) {
     const paint = async () => { const c = corner(); preview = { stake: { latE6: c.latE6, lonE6: c.lonE6, side, uri: "preview" } }; await draw(); };
     const sizes = h("div", { class: "row" }, ...SIDES.map((n) => h("button", { onclick: async (e) => { side = n; for (const b of sizes.children) b.classList.toggle("on", b === e.currentTarget); await paint(); } }, `${n} m`)));
     sizes.children[SIDES.indexOf(side)].classList.add("on");
+    const about = h("p", { class: "small" });
+    const tell = () => {
+      about.textContent = everyone
+        ? "Everyone: anyone can see the site and build on it, in the game and on the public buildings page, with the handles of everyone who does. It's a sketch until someone else ratifies it, and fades after a moon unless someone tends it."
+        : "Mutuals: the game shows it only to your mutuals. It's a sketch until a mutual ratifies it, and fades after a moon unless someone tends it. Either way it's a record in your Bluesky repo, public on the network.";
+    };
+    const whoSees = h("div", { class: "row", role: "radiogroup", "aria-label": "Who sees it" },
+      ...[["Mutuals", false], ["Everyone", true]].map(([label, v]) => h("button", { role: "radio", "aria-checked": String(v === everyone), class: v === everyone ? "on" : "",
+        onclick: (e) => { everyone = v; for (const b of whoSees.children) { b.classList.toggle("on", b === e.currentTarget); b.setAttribute("aria-checked", String(b === e.currentTarget)); } tell(); } }, label)));
+    tell();
     show([
       h("h2", {}, "Stake a building site"),
       h("p", {}, "Four stakes and a rope, with you in the middle. Then anyone can propose patterns for it, one at a time, and what someone else ratifies stands."),
       sizes,
-      h("p", { class: "small" }, "The site is a sketch until a mutual ratifies it. It fades after a moon unless someone tends it. It's a record in your Bluesky repo, public on the network; the game shows it only to your mutuals."),
+      h("h3", {}, "Who sees it"),
+      whoSees,
+      about,
       h("div", { class: "row" },
         act("Stake it", "go", async () => {
           const why = blocked();
           if (why) throw new Error(why);
-          const c = corner(), record = makeSite({ lat: c.lat, lon: c.lon, side, seed: (Math.random() * 2 ** 32) >>> 0 });
+          const c = corner(), record = makeSite({ lat: c.lat, lon: c.lon, side, everyone, seed: (Math.random() * 2 ** 32) >>> 0 });
           const r = await write(MOVE, record), parsed = parseMove(record, r.uri, hooks.now());
           mineMoves.set(r.uri, { uri: r.uri, ...parsed });
           preview = null;
           await draw();
           hooks.chime();
-          hooks.say("You drive four stakes into the ground and run a rope between them. The site is a sketch until someone else ratifies it.");
+          hooks.say(`You drive four stakes into the ground and run a rope between them. The site is a sketch until someone else ratifies it.${everyone ? " It's open to everyone." : ""}`);
           siteSheet(chainKeys(parsed.chain)[0]);
         }, msg),
         h("button", { onclick: () => maker.close() }, "Cancel")),

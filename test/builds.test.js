@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   makeSite, makeMove, makeRatify, parseMove, parseRatify, whatStands, canRatify, renew, chainKeys, moveUri, cutChain,
-  MOVE, RATIFY, OPS, SITE, CHAIN_MAX, MOON_S,
+  vouch, vouchedChain, isPublic, MOVE, RATIFY, OPS, SITE, CHAIN_MAX, MOON_S, PUBLIC_URL,
 } from "../web/js/builds.js";
 
 const JASON = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", CLAUDE = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", KIN = "did:plc:cccccccccccccccccccccccc";
@@ -167,4 +167,57 @@ test("a run of moves on one sketch shows as one sketch, carrying the moves under
   const [s] = whatStands({ moves: [site, a, b, other], ratifies: [], nowS: T0 + 10 });
   assert.deepEqual(s.sketches.map((x) => x.uri).sort(), [b.uri, other.uri].sort());
   assert.deepEqual(s.sketches.find((x) => x.uri === b.uri).ghosts.map((e) => e.op), [SITE, "p37_house_cluster", "path_network"]);
+});
+
+test("a site staked for everyone says so, and so does every record built on it", () => {
+  const site = propose(JASON, makeSite({ lat: 36.86, lon: -76.29, seed: 7, everyone: true, now: at(0) }));
+  assert.equal(site.value.public, PUBLIC_URL);
+  assert.equal(isPublic(site.chain), true);
+  const move = propose(KIN, makeMove({ chain: site.chain, op: "p37_house_cluster", target: "SITE", seed: 9, now: at(1) }));
+  assert.equal(move.value.public, PUBLIC_URL);
+  assert.equal(move.value.chain[0].public, PUBLIC_URL);
+  assert.equal(isPublic(move.chain), true);
+  const r = makeRatify({ chain: move.chain, now: at(2) });
+  assert.equal(r.public, PUBLIC_URL);
+  assert.deepEqual(parseRatify(r, T0 + 5).chain, move.chain);
+  // A mutuals-only site says nothing, and keeps the keys it had before public sites existed.
+  const quiet = parseMove(makeSite({ lat: 36.86, lon: -76.29, seed: 7, now: at(0) }), "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/org.jason-edelman.dream.move/3mabcdefghijk", T0 + 5);
+  assert.equal(isPublic(quiet.chain), false);
+  assert.equal(chainKeys(quiet.chain)[0], "c3td91ti2l", "pinned from before");
+  const loud = parseMove(makeSite({ lat: 36.86, lon: -76.29, seed: 7, everyone: true, now: at(0) }), "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/org.jason-edelman.dream.move/3mabcdefghijk", T0 + 5);
+  assert.notEqual(chainKeys(loud.chain)[0], chainKeys(quiet.chain)[0], "who sees it is part of the site");
+});
+
+test("a record can't be public on a mutuals site, or quiet on a public one", () => {
+  const pub = propose(JASON, makeSite({ lat: 10, lon: 20, seed: 1, everyone: true, now: at(0) }));
+  const quiet = propose(JASON, makeSite({ lat: 10, lon: 20, seed: 1, now: at(0) }));
+  const uri = moveUri(CLAUDE, "3mzzzzzzzzzzz");
+  const onPub = makeMove({ chain: pub.chain, op: "p37_house_cluster", target: "SITE", seed: 9, now: at(1) });
+  const onQuiet = makeMove({ chain: quiet.chain, op: "p37_house_cluster", target: "SITE", seed: 9, now: at(1) });
+  assert.ok(parseMove(onPub, uri, T0 + 5));
+  assert.ok(parseMove(onQuiet, uri, T0 + 5));
+  const { public: _, ...hush } = onPub;
+  for (const v of [hush, { ...onQuiet, public: PUBLIC_URL }, { ...onPub, public: "https://example.com/buildings" },
+    { ...onPub, chain: [{ ...onPub.chain[0], public: "yes" }] }]) assert.equal(parseMove(v, uri, T0 + 5), null, JSON.stringify(v).slice(0, 160));
+  assert.equal(parseMove({ ...makeSite({ lat: 10, lon: 20, seed: 1, now: at(0) }), public: "https://example.com/" }, uri, T0 + 5), null);
+  const { public: __, ...hushR } = makeRatify({ chain: pub.chain, now: at(1) });
+  assert.equal(parseRatify(hushR, T0 + 5), null);
+  assert.equal(parseRatify({ ...makeRatify({ chain: quiet.chain, now: at(1) }), public: PUBLIC_URL }, T0 + 5), null);
+});
+
+test("on a public site, a move counts only while its maker's own repo vouches for it", () => {
+  const site = propose(JASON, makeSite({ lat: 10, lon: 20, seed: 1, everyone: true, now: at(0) }));
+  const a = propose(KIN, makeMove({ chain: site.chain, op: "p37_house_cluster", target: "SITE", seed: 2, now: at(1) }));
+  const b = propose(CLAUDE, makeMove({ chain: a.chain, op: "path_network", seed: 3, now: at(2) }));
+  const all = new Set();
+  for (const m of [site, a, b]) vouch(m.chain.at(-1).did, m.chain, all);
+  assert.deepEqual(vouchedChain(b.chain, all), b.chain);
+  // A stranger makes up a move and says KIN made it: nothing in KIN's repo vouches for it.
+  const forged = [...site.chain, { ...a.chain[1], op: "p21_four_story_limit" }];
+  assert.deepEqual(vouchedChain(forged, all).map((e) => e.op), [SITE]);
+  // Someone else's record carrying KIN's move doesn't vouch for it; KIN's own ratification does.
+  const byOthers = vouch(CLAUDE, b.chain, vouch(JASON, site.chain));
+  assert.deepEqual(vouchedChain(b.chain, byOthers).map((e) => e.op), [SITE]);
+  const kinRatifies = vouch(KIN, ratify(KIN, b.chain).chain, byOthers);
+  assert.deepEqual(vouchedChain(b.chain, kinRatifies), b.chain, "KIN took the move back but still carries it");
 });
