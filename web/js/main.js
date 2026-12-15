@@ -33,6 +33,8 @@ import { planPath } from "./pathfind.js";
 import { RANGE, critterLine, broodLine, leadLine, spawnLine, frogletLine, fledLine, followLine, treeLine, butterflyLine, fireflyLine, seaLine, drinkLine, waterAsks, beingLine, selfLine, highwayLine, creatureName, promptFor, chooseFocus, glinting, cairnLine, ago } from "./interactions.js";
 import { buildGlints } from "./glints.js";
 import { buildCairns } from "./cairns.js";
+import { buildBuildings } from "./buildings.js";
+import { makeBuilder } from "./builder.js";
 import { discover, discoverWorld, didOf, handlesOf, getRecord, currentIntents, visibleAmong, setMuted, isBot, pigeonsFor } from "./atproto.js";
 import { PIGEON_NSID, makePigeon, parsePigeon, arrivalOf, flownOff } from "./pigeons.js";
 import { buildPigeonFx } from "./pigeonfx.js";
@@ -1844,6 +1846,8 @@ function pick(clientX, clientY) {
   if (we) found.push({ kind: "waymark", d: wh.distance, w: we });
   const dh = tapRay.intersectObjects(world.doors.pickables(), true)[0], de = dh && world.doors.entryOf(dh.object);
   if (de) found.push({ kind: "door", d: dh.distance, door: de });
+  const bhit = tapRay.intersectObject(buildings.group, true)[0], bsite = bhit && buildings.siteOf(bhit.object);
+  if (bsite && bsite !== "stake-preview") found.push({ kind: "building", d: bhit.distance, site: bsite });
   const ch = tapRay.intersectObject(cairns.group, true)[0], ce = ch && cairns.entryOf(ch.object);
   if (ce) found.push({ kind: "artifact", d: ch.distance, entry: ce });
   const tree = world.plants.pick(tapRay);
@@ -1921,6 +1925,7 @@ function onTap(clientX, clientY) {
     const follow = () => { const o = beingObj(seed); if (!o) return null; o.getWorldPosition(v); return { x: v.x, z: v.z, h: world.terrain.heightAt(v.x, v.z), alt: v.y - 400 }; };
     return moveTo({ x: v.x, z: v.z, h: world.terrain.heightAt(v.x, v.z) }, { range: RANGE.being * 0.5, act, alt: v.y - 400, follow });
   }
+  if (hit.kind === "building") return builder.open(hit.site);
   if (hit.kind === "artifact") {
     const e = hit.entry, act = () => touchCairn(e);
     return flat(e.x, e.z) < RANGE.artifact ? act() : moveTo({ x: e.x, z: e.z, h: e.y }, { range: RANGE.artifact * 0.6, act });
@@ -2359,6 +2364,9 @@ function inReach() {
   for (const m of flock.near(p.x, p.z, RANGE.artifact)) {
     add({ kind: "mutual", key: `m${m.did}`, d: Math.hypot(m.x - p.x, m.z - p.z), range: RANGE.artifact, handle: m.handle, m }, m.x, m.z);
   }
+  for (const b of builder.near(p.x, p.z, RANGE.building)) {
+    add({ kind: "building", key: `b${b.key}`, d: b.metres, range: RANGE.building, site: b.key, built: b.building, x: b.x, z: b.z }, b.x, b.z);
+  }
   for (const e of cairns.near(p.x, p.z, RANGE.artifact)) {
     add({ kind: "artifact", key: `a${e.a.uri}`, d: Math.hypot(e.x - p.x, e.z - p.z), range: RANGE.artifact, entry: e, handle: e.a.handle, own: e.a.own }, e.x, e.z);
   }
@@ -2393,6 +2401,7 @@ function glintSpot(c, v, bs) {
   if (c.kind === "shoal") { const q = world.fish.near(c.s.x, c.s.y, c.s.z, 60).find((x) => x.key === c.key); return q ? v.set(q.x, q.y + q.size * 2, q.z) : null; }
   if (c.kind === "being") return c.obj.getWorldPosition(v);
   if (c.kind === "artifact") return v.set(c.entry.x, c.entry.root.position.y + c.entry.top + 0.6, c.entry.z);
+  if (c.kind === "building") return v.set(c.x, Math.max(0, world.terrain.heightAt(c.x, c.z)) + 4, c.z);
   if (c.kind === "mutual") return v.set(c.m.x, c.m.y + 6 * c.m.entry.body.size, c.m.z);
   return v.set(c.x, c.alt, c.z);
 }
@@ -2456,6 +2465,7 @@ function interact() {
   if (c.kind === "waymark") return touchWaymark(c.w);
   if (c.kind === "spring") return touchSpring(c.w);
   if (c.kind === "artifact") return touchCairn(c.entry);
+  if (c.kind === "building") { sound.chime(); return builder.open(c.site); }
   if (c.kind === "mutual") return squeakAt(c.m);
 }
 
@@ -2463,6 +2473,10 @@ function interact() {
 // Records in players' own Bluesky repos, found through a backlink index (atproto.js), checked (artifacts.js),
 // and shown only from mutuals. Nothing about them is stored by this game's server.
 const cairns = buildCairns(scene);
+// Building sites (Jason, 12-15: "Collaborative architecture - propose and ratify!"): builder.js, buildings.js.
+const buildings = buildBuildings(scene);
+let buildingsWorld = null;
+const clearedFor = { v: -1, w: null }; // which drawing the plants were last cleared for
 const people = { viewer: null, handle: null }; // whose mutuals' cairns to show (a DID); signed in, or just looking
 const mine = new Map(); // uri -> artifact you made or renewed this session (the index can lag a minute or two)
 const gone = new Set(); // uris you took down this session
@@ -2523,7 +2537,7 @@ function showArtifacts(list) {
   scanAt = 0;
 }
 function setViewer(did, handle) {
-  if (did !== people.viewer) { artifacts = []; cairns.set([], world || { frame: null }); who.clear(); flock.set([]); setEverywhere([]); everywhereAt = -Infinity; intentsAt = -Infinity; }
+  if (did !== people.viewer) { builder.clear(); artifacts = []; cairns.set([], world || { frame: null }); who.clear(); flock.set([]); setEverywhere([]); everywhereAt = -Infinity; intentsAt = -Infinity; }
   people.viewer = did;
   people.handle = handle;
   maker.setPerson({ did, handle, signedIn: !!did && account.did === did });
@@ -2557,6 +2571,7 @@ function cairnSpot() {
   return { x: state.pos.x + (fx * Math.cos(a) + rx * Math.sin(a)) * d, z: state.pos.z + (fz * Math.cos(a) + rz * Math.sin(a)) * d };
 }
 const maker = buildMaker({
+  build: () => builder.openHere(),
   cairns: () => {
     if (simT - everywhereAt > 30) refreshEverywhere(); // fresh enough; the sheet redraws when it lands
     const ll = world ? world.frame.toLatLon(state.pos.x, state.pos.z) : spawn, nowS = realNow();
@@ -2622,6 +2637,26 @@ const maker = buildMaker({
     showArtifacts(artifacts.filter((x) => x.uri !== e.a.uri));
     setEverywhere(everywhere.filter((x) => x.uri !== e.a.uri));
     logLine("You unstack your cairn, stone by stone.", "artifact");
+  },
+});
+/** Where your creature is, for staking and finding building sites: { lat, lon, x, z, ground }, or null. */
+function hereForBuilding() {
+  if (!world) return null;
+  const ll = world.frame.toLatLon(state.pos.x, state.pos.z);
+  return { lat: ll.lat, lon: ll.lon, x: state.pos.x, z: state.pos.z, ground: world.terrain.heightAt(state.pos.x, state.pos.z) };
+}
+const builder = makeBuilder({
+  buildings, maker, account,
+  hooks: {
+    world: () => world,
+    viewer: () => people.viewer,
+    me: () => account.did,
+    canBuild: () => account.canBuild(),
+    here: hereForBuilding,
+    now: realNow,
+    say: (text) => logLine(text, "artifact"),
+    chime: () => sound.chime(),
+    signIn: () => maker.openSignIn(),
   },
 });
 // Your creature's editor, under its name in the top-right stack. While it's open the camera turns to face the creature.
@@ -3471,6 +3506,7 @@ const credits = () => [
   h("p", {}, "Climate: Köppen-Geiger classification, 1991–2020 (Beck et al. 2023, Scientific Data 10:724)."),
   h("p", {}, "Made with Natural Earth: rivers, lakes, places and regions (the rivers and lakes you see, and the ley nodes' and the basins' names)."),
   h("p", {}, "Ley lines: leylines-solids (Joerg Roth, Apache-2.0), after Becker & Hagens and Leland. Rendering: three.js (MIT). Sign-in: @atproto/oauth-client-browser (MIT). Artifacts are found through Constellation (microcosm); mutuals through Bluesky's public AppView."),
+  h("p", {}, "Buildings: street-smarts (Jason Edelman, MIT; its Rust crates are credited in vendor/street-smarts/THIRD-PARTY.txt), after Christopher Alexander, Sara Ishikawa, Murray Silverstein et al., A Pattern Language (Oxford University Press, 1977)."),
 ];
 helpBtn.addEventListener("click", openHelp);
 // The hint at the bottom fades once you've moved or after half a minute; ? HELP keeps the rest.
@@ -3591,6 +3627,10 @@ function frame() {
   if (people.viewer && world && !rebuilding && simT - artifactsAt > 90) refreshArtifacts();
   if (people.viewer && simT - everywhereAt > 180) refreshEverywhere();
   cairns.update(t, realNow());
+  if (world && buildingsWorld !== world) { buildingsWorld = world; buildings.place(world); builder.redraw(); }
+  if (people.viewer && world && !rebuilding && !state.realm) { const q = hereForBuilding(); if (q && builder.due(q, realNow())) builder.refresh(); }
+  buildings.update(t);
+  if (world && (clearedFor.v !== buildings.version || clearedFor.w !== world)) { world.plants.setClearings(buildings.clearings()); clearedFor.v = buildings.version; clearedFor.w = world; }
   if (world && !state.ride) flock.update(t, dt, realNow(), world, camera, canvas);
   placeMyBubble();
   if (t - shareTickAt > 1) {

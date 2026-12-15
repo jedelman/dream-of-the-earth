@@ -280,6 +280,10 @@ export function buildPlants(frame, terrain) {
   let cells = new Map(); // "salt:i:j" -> a plant, or null
   let live = []; // the plants in range: { x, y, z, species, variant, m: Float32Array(16), c: [r, g, b], d }
   let centre = null, eye = null, placed = 0;
+  // Building sites with a building on them: the world's plants there aren't drawn (or offered), so they don't grow
+  // through walls. Only the drawing changes; the plants are still the world's. [{ x0, x1, z0, z1 }]
+  let clearings = [], clearKey = "[]";
+  const cleared = (rec) => clearings.length > 0 && clearings.some((c) => rec.x > c.x0 && rec.x < c.x1 && rec.z > c.z0 && rec.z < c.z1);
 
   // What grows on one cell, worked out once per world.
   function grow(cell, layer) {
@@ -325,6 +329,7 @@ export function buildPlants(frame, terrain) {
   function tier(cam, scale) {
     const lists = new Map(), camHeight = cam.y - Math.max(0, terrain.heightAt(cam.x, cam.z));
     for (const rec of live) {
+      if (cleared(rec)) continue;
       const lod = lodFor(rec.species, rec.d, Math.hypot(rec.x - cam.x, rec.y - cam.y, rec.z - cam.z), scale, rec.height, camHeight);
       if (!lod) continue;
       const key = lod === "mid" ? `${rec.species}:mid` : `${rec.species}:${rec.variant}`;
@@ -360,7 +365,7 @@ export function buildPlants(frame, terrain) {
     /** The plants (not grass or moss) within r metres of (x, z), as records. */
     near(x, z, r) {
       const out = [];
-      for (const rec of live) if (rec.species !== "grass" && rec.species !== "moss" && Math.abs(rec.x - x) < r && Math.abs(rec.z - z) < r && Math.hypot(rec.x - x, rec.z - z) < r) out.push(rec);
+      for (const rec of live) if (rec.species !== "grass" && rec.species !== "moss" && !cleared(rec) && Math.abs(rec.x - x) < r && Math.abs(rec.z - z) < r && Math.hypot(rec.x - x, rec.z - z) < r) out.push(rec);
       return out;
     },
     /** The plant a ray hits first: { distance, rec } or null. */
@@ -371,6 +376,14 @@ export function buildPlants(frame, terrain) {
         if (rec && rec.species !== "grass" && rec.species !== "moss") return { distance: h.distance, rec }; // a tap on grass means "go there"
       }
       return null;
+    },
+    /** Where not to draw plants: building sites' squares, in this world's coordinates. */
+    setClearings(list) {
+      const key = JSON.stringify(list);
+      if (key === clearKey) return;
+      clearKey = key;
+      clearings = list;
+      eye = null; // tier again next update
     },
     /** Shake the plant at a record; t is the plants' clock (the one update() is given). */
     shake(rec, t, strength = 0.06) { shake.value.set(rec.x, rec.z, t, strength); },

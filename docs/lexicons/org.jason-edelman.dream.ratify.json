@@ -1,0 +1,55 @@
+{
+  "lexicon": 1,
+  "id": "org.jason-edelman.dream.ratify",
+  "description": "Affirming a sketch in a Dream of the Earth building: every move in the chain that the ratifier didn't make stands while this record is fresh (a lunar month, renewable). Nobody ratifies their own moves. Kept in the ratifier's repo; found by the backlink index through its place, only from mutuals. Where two sketches compete, the one ratified first stands.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "world",
+          "place",
+          "site",
+          "chain",
+          "createdAt"
+        ],
+        "properties": {
+          "world": {
+            "type": "string",
+            "format": "uri"
+          },
+          "place": {
+            "type": "string",
+            "format": "uri",
+            "description": "The site's place cell."
+          },
+          "site": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The site's record (the chain's root)."
+          },
+          "chain": {
+            "type": "array",
+            "minLength": 1,
+            "maxLength": 64,
+            "items": {
+              "type": "ref",
+              "ref": "org.jason-edelman.dream.move#entry"
+            },
+            "description": "The moves ratified, root first; the last is the sketch's tip."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "renewedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

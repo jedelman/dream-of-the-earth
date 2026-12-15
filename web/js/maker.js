@@ -14,7 +14,7 @@ export const h = (tag, attrs = {}, ...kids) => {
 };
 
 /**
- * hooks: { look(handle), signIn(handle), signOut(), stopLooking(), preview(spec | null), leave({ seed, hue, note }),
+ * hooks: { build() (the building sheet for here), look(handle), signIn(handle), signOut(), stopLooking(), preview(spec | null), leave({ seed, hue, note }),
  *          renew(entry), takeDown(entry), cairns() -> [{ a, metres, age }] nearest first, travel(a), globe(),
  *          flock() -> [{ did, handle, metres, doing }] nearest first, travelToMutual(did), toggleShare() }.
  *          Each may return a promise; errors are shown in the sheet.
@@ -68,7 +68,7 @@ export function buildMaker(hooks) {
       h("p", {}, "See what your Bluesky mutuals left in the dream, and leave cairns of your own."),
       h("form", { onsubmit: (e) => { e.preventDefault(); busy(go, msg, () => hooks.signIn(input.value)); } }, input, h("div", { class: "row" }, go, look)),
       msg,
-      h("p", { class: "small" }, "Signing in lets the game write to your Bluesky repo: the cairns you leave; your creature and what you carry (one record each, so they follow you to any device); pigeons you send to mutuals (soon); and your creature's current plan (one record, overwritten, so your mutuals can see you fly; you can turn it off). It also reads your mute list, so muted accounts stay out of your world. Records are public on the network; the game only shows mutuals'. Just look only reads."));
+      h("p", { class: "small" }, "Signing in lets the game write to your Bluesky repo: the cairns you leave; your creature and what you carry (one record each, so they follow you to any device); pigeons you send to mutuals (soon); your creature's current plan (one record, overwritten, so your mutuals can see you fly; you can turn it off); and the building moves you propose and ratify. It also reads your mute list, so muted accounts stay out of your world. Records are public on the network; the game only shows mutuals'. Just look only reads."));
   }
   function menuSheet() {
     const msg = h("p", { class: "msg", role: "status" });
@@ -77,6 +77,7 @@ export function buildMaker(hooks) {
         h("h2", {}, person.handle ? `@${person.handle}` : "Signed in"),
         h("div", { class: "col" },
           h("button", { class: "go", onclick: leaveSheet }, "Leave a cairn here"),
+          hooks.build ? h("button", { onclick: () => hooks.build() }, "Build here: stake a site, or join one") : null,
           sharing.can ? h("button", { onclick: async () => { await hooks.toggleShare(); menuSheet(); } }, sharing.on ? "Showing you to mutuals: turn off" : "Hidden from mutuals: show me") : null,
           // A sign-in from before a permission existed doesn't cover it; signing in again asks for everything.
           !sharing.can || sharing.keep === false

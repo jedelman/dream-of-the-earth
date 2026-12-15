@@ -173,7 +173,14 @@ export const HIDE_LABELS = new Set(["!hide", "!takedown", "!suspend"]);
  */
 export function allowed(rel, profile, muted = false) {
   if (!rel || !rel.following || !rel.followedBy) return false;
-  if (rel.blocking || rel.blockedBy || rel.blockingByList || rel.blockedByList) return false;
+  return passes(rel, profile, muted);
+}
+/**
+ * The same rule without the mutual part, for someone whose move sits inside a mutual's building: shown only with no
+ * block either way, served, not hidden, not muted. A building shows up to the first move by someone who fails it.
+ */
+export function passes(rel, profile, muted = false) {
+  if (rel && (rel.blocking || rel.blockedBy || rel.blockingByList || rel.blockedByList)) return false;
   if (!profile) return false;
   if ((profile.labels || []).some((l) => l && HIDE_LABELS.has(l.val))) return false;
   return !muted;

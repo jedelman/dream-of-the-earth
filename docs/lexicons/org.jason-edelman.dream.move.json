@@ -1,0 +1,180 @@
+{
+  "lexicon": 1,
+  "id": "org.jason-edelman.dream.move",
+  "description": "A move in a Dream of the Earth building: staking a site (op 'site') or applying one of Christopher Alexander's patterns to it, as street-smarts' engine does. Kept in the maker's repo; found by the backlink index through its place, only from mutuals. A building travels as its moves and every phone grows the same plan from them. A move is a sketch (a ghost) until someone other than its maker ratifies it (org.jason-edelman.dream.ratify), and it stands while a fresh ratification carries it. It fades after a lunar month unless renewed.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "world",
+          "place",
+          "op",
+          "seed",
+          "createdAt"
+        ],
+        "properties": {
+          "world": {
+            "type": "string",
+            "format": "uri",
+            "description": "The dream's own URL, so moves can be found across the whole Earth."
+          },
+          "place": {
+            "type": "string",
+            "format": "uri",
+            "description": "The place cell of the site this move is on (its root's), for the backlink index."
+          },
+          "site": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "Moves on a site: the site's record (the chain's root)."
+          },
+          "op": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": [
+              "site",
+              "p29_density_rings",
+              "p37_house_cluster",
+              "p95_building_complex",
+              "block_grouping",
+              "path_network",
+              "p53_main_gateways",
+              "p107_wings_of_light",
+              "building_shape",
+              "p61_small_public_squares",
+              "p21_four_story_limit",
+              "p108_connected_buildings",
+              "p96_number_of_stories",
+              "p117_sheltering_roof",
+              "p118_roof_garden",
+              "p124_activity_pockets",
+              "p119_arcades",
+              "p127_intimacy_gradient",
+              "p197_thick_walls",
+              "p116_cascade_of_roofs",
+              "p129_common_areas_at_the_heart",
+              "p130_entrance_room",
+              "p131_the_flow_through_rooms",
+              "p133_staircase_as_a_stage",
+              "p221_natural_doors_and_windows",
+              "p192_windows_overlooking_life",
+              "p164_street_windows",
+              "p165_opening_to_the_street",
+              "p100_pedestrian_street",
+              "p110_main_entrance",
+              "p102_family_of_entrances",
+              "p160_building_edge",
+              "p34_interchange",
+              "p87_individually_owned_shops",
+              "p9_scattered_work",
+              "p161_sunny_place",
+              "p126_something_roughly_in_the_middle",
+              "p172_garden_growing_wild",
+              "p64_pools_and_streams",
+              "p171_tree_places"
+            ],
+            "description": "'site' to stake one, or the pattern this move applies."
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The parcel the pattern applies to ('SITE', a block's id), or '*' for the whole plan."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The pattern's seed: the same seed on the same plan grows the same result."
+          },
+          "latE6": {
+            "type": "integer",
+            "minimum": -85000000,
+            "maximum": 85000000,
+            "description": "Sites only."
+          },
+          "lonE6": {
+            "type": "integer",
+            "minimum": -180000000,
+            "maximum": 180000000,
+            "description": "Sites only."
+          },
+          "side": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 240,
+            "description": "Sites only: metres."
+          },
+          "chain": {
+            "type": "array",
+            "maxLength": 63,
+            "items": {
+              "type": "ref",
+              "ref": "#entry"
+            },
+            "description": "Moves on a site: every move this one builds on, root first, so the building can be grown from this record alone."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "renewedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When its maker last tended it: another moon from then."
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "uri",
+        "op",
+        "seed"
+      ],
+      "description": "One move in the chain under a record, root first: what it is and where it lives (the move's own record may since have been deleted; the chain still carries it).",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri",
+          "description": "The move's record: at://<maker>/org.jason-edelman.dream.move/<tid>."
+        },
+        "op": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "'site' for the root; otherwise a pattern, as for the record's own op."
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Non-root entries: the parcel the pattern applies to, or '*'."
+        },
+        "latE6": {
+          "type": "integer",
+          "minimum": -85000000,
+          "maximum": 85000000,
+          "description": "Root only: the site's south-west corner, in millionths of a degree."
+        },
+        "lonE6": {
+          "type": "integer",
+          "minimum": -180000000,
+          "maximum": 180000000
+        },
+        "side": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 240,
+          "description": "Root only: the site's side in metres (a square, north-up)."
+        }
+      }
+    }
+  }
+}
