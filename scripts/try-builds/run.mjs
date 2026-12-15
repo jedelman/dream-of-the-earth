@@ -60,7 +60,11 @@ await shot("2-sheet");
 console.log("sheet:", (await p.locator("#sheet").innerText().catch(() => "")).slice(0, 900));
 if (OUTSIDE) { console.log("errors:", errs.slice(0, 10)); await b.close(); srv.close(); process.exit(0); }
 const ratify = p.locator("#sheet button", { hasText: "Ratify" }).first();
-if (await ratify.count()) { await ratify.click(); await p.waitForTimeout(3000); await shot("3-ratified"); console.log("after ratify:", (await p.locator("#sheet").innerText()).slice(0, 500)); }
+if (await ratify.count()) {
+  await ratify.click();
+  for (const ms of [250, 450, 450]) { await p.waitForTimeout(ms); await shot(`3-rising-${ms}`); } // what's new rises
+  await p.waitForTimeout(2000); await shot("3-ratified"); console.log("after ratify:", (await p.locator("#sheet").innerText()).slice(0, 500));
+}
 const prop = p.locator("#sheet button", { hasText: "Propose the next pattern" });
 if (await prop.count()) {
   await prop.click(); await p.waitForTimeout(3000);

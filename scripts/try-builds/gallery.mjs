@@ -1,6 +1,7 @@
 // Tries the public buildings page headless: two public sites and one mutuals-only site (records.mjs) served in place
 // of Constellation, plc.directory, a PDS and Bluesky's AppView. Opens /buildings, then one building by its link, and
 // shows its sketch. Screenshots go to $OUT. PHONE=1 for a phone's screen. EMPTY=1 for nobody having shared anything.
+// GROW=n to watch the nth building grow, with a screenshot of the stage every moment or so.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 import { createRequire } from "node:module";
 import { makeRecords, JASON, KIN, CLAUDE } from "./records.mjs";
@@ -78,6 +79,21 @@ if (!EMPTY) {
       await p.locator(".stage").screenshot({ path: `${OUT}/w-${k}.png` });
       if (await p.locator("#ghost").isVisible()) { await p.locator("#ghost").click(); await p.waitForTimeout(2000); await p.locator(".stage").screenshot({ path: `${OUT}/w-${k}-sketch.png` }); }
     }
+  }
+  if (process.env.GROW) {
+    // Watch it grow: a building (GROW=n, the nth card) replays its moves, one pattern at a time.
+    await p.locator(".card").nth(Number(process.env.GROW) - 1).click(); await p.waitForTimeout(2500);
+    console.log("grow button:", await p.locator("#grow").isVisible(), await p.locator("#grow").innerText());
+    await p.locator("#grow").click();
+    const t0 = Date.now();
+    for (let k = 0; k < 44 && Date.now() - t0 < 60000; k++) {
+      await p.locator(".stage").screenshot({ path: `${OUT}/grow-${String(k).padStart(2, "0")}.png` });
+      const cap = await p.locator("#stepcap").innerText().catch(() => "");
+      const now = await p.locator(".about li.now").innerText().catch(() => "");
+      console.log(`grow ${k} @${((Date.now() - t0) / 1000).toFixed(1)}s:`, cap.replace(/\n/g, " / "), "|", now.slice(0, 60));
+      if (!(await p.locator("#stepcap").isVisible())) break;
+    }
+    console.log("after:", await p.locator("#grow").innerText(), await p.locator("#stepcap").isVisible());
   }
   const ghost = p.locator("#ghost");
   if (await ghost.isVisible()) { await ghost.click(); await p.waitForTimeout(1500); await shot("3-only-stands"); }
