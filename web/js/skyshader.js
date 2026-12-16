@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
 import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON, LAKE_STORM_KM, LAKE_STORM_LAT } from "./weather.js";
 import { R_EARTH } from "./geo.js";
+import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
 
 export const TRANSPARENT_LAYER = 1;
 
@@ -50,7 +51,7 @@ const fragmentShader = /* glsl */ `
   uniform float uLogFar;
   uniform float uLat0, uLon0, uKx, uKz, uWindKm;
   uniform vec3 uSunDir, uSunCol, uAmbTop, uAmbBot, uZenith, uHorizon, uHalo, uSunDisc, uFogCol;
-  uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime;
+  uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime, uFlashOn;
   uniform vec3 uMoonDir; uniform float uMoonUp;
   uniform vec4 uPlanets[8]; uniform vec3 uPlanetCols[8]; uniform float uPlanetDay;
   uniform float uShadow;
@@ -224,6 +225,37 @@ const fragmentShader = /* glsl */ `
     return smoothstep(0.25, 0.6, storm) * smoothstep(0.3, 0.75, s);
   }
   float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5); } // ×4π: 1 when isotropic
+  // Lightning (12-16, as lightning.js, bit for bit): the storm's air in cells riding the wind, the clock in slots; a hash
+  // of (cell, slot) says whether that cell flashes, when and where. Returns how brightly a flash lights the cloud here.
+  uint hash3(int a, int b, int c) {
+    uint h = uint(a) * 0x8da6b343u ^ uint(b) * 0xd8163841u ^ uint(c) * 0xcb1ab31fu;
+    h ^= h >> 16u; h *= 0x7feb352du;
+    h ^= h >> 15u; h *= 0x846ca68bu;
+    h ^= h >> 16u;
+    return h;
+  }
+  float flashAt(vec2 q, float alt, float base, float storm) {
+    if (uFlashOn < 0.5 || storm < ${STORM_FLASH[0].toFixed(2)}) return 0.0;
+    float rate = smoothstep(${STORM_FLASH[0].toFixed(2)}, ${STORM_FLASH[1].toFixed(2)}, storm);
+    int slot = int(floor(uTime / ${FLASH_SLOT.toFixed(1)}));
+    float into = uTime - float(slot) * ${FLASH_SLOT.toFixed(1)};
+    ivec2 c0 = ivec2(floor(q / ${BOLT_CELL_KM.toFixed(1)} - 0.5));
+    float F = 0.0;
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+      ivec2 c = c0 + ivec2(i, j) + ${CELL_OFF};
+      uint h = hash3(c.x, c.y, slot);
+      if (float(h & 0xffffu) / 65536.0 >= ${FLASH_ODDS.toFixed(3)} * rate) continue;
+      float dt = into - float((h >> 16u) & 0xffu) / 256.0 * ${(FLASH_SLOT - FLASH_LEN).toFixed(2)};
+      if (dt < 0.0 || dt > ${FLASH_LEN.toFixed(2)}) continue;
+      uint h2 = hash3(c.x + 911, c.y - 353, slot);
+      vec2 p = (vec2(c - ${CELL_OFF}) + 0.3 + 0.4 * vec2(float(h2 & 0xffu), float((h2 >> 8u) & 0xffu)) / 256.0) * ${BOLT_CELL_KM.toFixed(1)};
+      vec2 d = q - p;
+      float glow = min(1.0, exp(-dt * 18.0) + 0.8 * step(0.13, dt) * exp(-(dt - 0.13) * 22.0) + 0.6 * step(0.31, dt) * exp(-(dt - 0.31) * 14.0));
+      F += glow * exp(-dot(d, d) / 6.0); // a flash lights some 5 km of its cell
+    }
+    float mid = (alt - base - 3000.0) / 4500.0; // brightest low in the tower, but it shows through the tops
+    return min(1.0, F) * exp(-mid * mid);
+  }
 
   // The first stretch of the ray (t >= 0) where true altitude (over the curved Earth) is within [A, B].
   // alt(t) = a t² + b t + c: a parabola, because the ground falls away by d²/2R.
@@ -277,7 +309,7 @@ const fragmentShader = /* glsl */ `
         float r = rain(q, alt, storm, base);
         if (r <= 0.0) continue;
         float a = 1.0 - exp(-SIGMA_RAIN * r * dt);
-        vec3 col = mix(uAmbBot, uAmbTop, 0.35) * 0.8;
+        vec3 col = mix(uAmbBot, uAmbTop, 0.35) * 0.8 + vec3(0.78, 0.82, 1.0) * 1.5 * flashAt(q, base, base, storm);
         C += T * a * mix(col, uFogCol, fog);
         T *= 1.0 - a;
       } else {
@@ -297,6 +329,7 @@ const fragmentShader = /* glsl */ `
         float powder = 1.0 - exp(-d * 6.0);
         float top = (alt - base) / (1200.0 + 2800.0 * cover + 6000.0 * storm);
         vec3 col = uSunCol * lit * min(phase, 2.5) * mix(0.7, 1.5, powder) + mix(uAmbBot, uAmbTop, clamp(top, 0.0, 1.0)) * (0.8 - 0.3 * storm);
+        col += vec3(0.78, 0.82, 1.0) * 2.4 * flashAt(q, alt, base, storm); // lightning, lighting the storm from inside
         col = 1.0 - exp(-1.6 * col); // soft shoulder: sunlit tops stay white without clipping flat
         float a = 1.0 - exp(-SIGMA * d * dt);
         C += T * a * mix(col, uFogCol, fog);
@@ -532,7 +565,7 @@ export function buildSkyShader() {
     uLat0: U(0), uLon0: U(0), uKx: U(1), uKz: U(1), uWindKm: U(0),
     uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunCol: U(new THREE.Color()), uAmbTop: U(new THREE.Color()), uAmbBot: U(new THREE.Color()),
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
-    uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uShadow: U(0),
+    uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0),
     uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0),
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
@@ -613,6 +646,8 @@ export function buildSkyShader() {
       uniforms.uLogFar.value = Math.log2(camera.far + 1);
       return horizon;
     },
+    /** Lightning in the clouds on or off (for side-by-side checks; it's always on in play). */
+    set lightning(on) { uniforms.uFlashOn.value = on ? 1 : 0; },
     /** The signed distance to the shore at a world point (km, land +, sea -), from the terrain the sky was given. */
     coastAt(x, z) {
       if (!shore) return -BREEZE_FAR;

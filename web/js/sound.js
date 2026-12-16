@@ -92,6 +92,17 @@ export const sound = {
       tone("sine", f * 2, f * 1.996, t, 1.8, 0.08);
     }
   },
+  /**
+   * Thunder from lightning km away, starting `delay` seconds from now (lightning.js: sound's own lateness): close by, a
+   * crack and then the roll; far off, only a low rumble, softer and longer.
+   */
+  thunder(km, delay = 0) {
+    if (!audio()) return;
+    const t = ctx.currentTime + delay, near = Math.max(0, 1 - km / 20), v = 0.06 + 0.5 * near * near;
+    if (km < 3) noise(t, 0.3, v * 0.7, "highpass", 2600, 900, 0.7); // the crack
+    noise(t + 0.05, 2.5 + km * 0.12, v, "lowpass", Math.max(90, 420 - km * 16), 50, 0.9);
+    noise(t + 0.5 + km * 0.03, 2.2 + km * 0.08, v * 0.6, "lowpass", 180, 40, 1.2);
+  },
   /** A butterfly's two quick chirps. */
   chirp() {
     if (!audio()) return;
