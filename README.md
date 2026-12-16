@@ -30,7 +30,8 @@ rain shadows stretch downwind of mountains (and in a monsoon's wet season the wi
 and behind a range. On sunny afternoons a line of cumulus forms a little inland of every coast and creeps inland
 as the day goes on, with the coastal sea clear; at night a fainter line sits just offshore. Among mountains on a summer afternoon the air climbs the slopes and every summit wears a cap of cumulus (storms, in warm air), with the valleys between clear; at night the summits clear. Big lakes breathe breezes too: on a summer afternoon the sky over the water clears and cumulus builds inland from the shore. Over the tropical
 continents the rains follow the sun: a wet season of overcast and storms in summer, a clear dry season in winter
-(India, the Sahel, northern Australia), and the log tells you which you've arrived in. Everyone shares the same sky.
+(India, the Sahel, northern Australia), and the log tells you which you've arrived in. Storms flicker with lightning,
+some of it striking the ground, and the thunder comes late by the distance (three seconds a kilometre). Everyone shares the same sky, flashes included.
 
 **Landmarks:** the menu at the top right carries you to a place in every biome (and a few sky views), at a
 moment with good light.

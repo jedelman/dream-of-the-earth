@@ -2464,9 +2464,44 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        same instant: a dark storm deck over the lake ahead, where `main` is near-clear with scattered cumulus; the storm
        line fires and names the lake, `main` says nothing. `docs/shots/2026-12-15-lake-storms/`.
      - **Not true to life:** real Victoria storms favour the lake's west side (the prevailing easterlies push the meeting
-       line west); here they sit over the whole middle. No lightning (the sky has none yet). Warmth is by latitude,
+       line west); here they sit over the whole middle. No lightning (the sky had none yet; built 12-16, below). Warmth is by latitude,
        height and season, not measured water temperature (that waits on #82's licence call). Nothing stored or sent; no
        new data, records, lexicons or scopes.
+   - **Lightning (built 12-16, overnight):** the 12-15 log's "Next": "lightning in night storms (it would make tonight's
+     work visible in the dark)".
+     - **What it does:** every storm the sky grows (tropical cells, sea-breeze lines, summit caps, big lakes at night)
+       flickers with lightning. Now and then a patch of a storm (some 5 km) lights up from inside, in a stroke and two
+       return strokes over 0.7 s; about a third of the flashes come down to the ground as a jagged, forked bolt (drawn
+       out to 30 km), and a close flash (within ~12 km) lights the land for a moment. Then the thunder, late by the
+       distance at 343 m/s: a crack and a roll close by, a low rumble far off, nothing past 20 km. The first time
+       lightning within 12 km is heard in a stretch of country (~220 km) each half day, the log counts it, once the
+       thunder has arrived: "Lightning, about 3 km off: 9 seconds from the flash to the thunder, and every three seconds
+       is a kilometre." By day the flashes are still there, but faint against sunlit cloud, as in life.
+     - **Computed, shared, nothing stored:** the storm's air is cut into 6 km cells that ride the wind with the clouds
+       (`BOLT_CELL_KM`) and the real clock into 3 s slots (`FLASH_SLOT`). A 32-bit integer hash of (cell, slot) says
+       whether that cell flashes in that slot (22% of slots at full storm, fewer as storms weaken: `STORM_FLASH`), when,
+       where in the cell and whether it strikes, so everyone under the same storm sees the same flash at the same
+       moment. `web/js/lightning.js` holds the rules; the sky shader's `flashAt` mirrors them bit for bit (checked in
+       headless WebGL2: the GLSL hash and the JS hash agree on test inputs), lighting the cloud it marches through and
+       the rain beneath. `web/js/boltfx.js` draws the bolts (camera-facing ribbons, additive, on the transparent layer)
+       and asks `weatherAt` (fed the sky's own terrain texture) whether each would-be flash is in a storm strong enough.
+       A bolt shines through rain and cloud, but not through hills (it's depth-tested when the land blocks the line to
+       its foot); past the horizon the Earth's curve hides its foot; over a lake it strikes the water's top, not the bed.
+       `sound.thunder(km, delay)` schedules the thunder on the audio clock.
+     - **For checks:** `__dream.lightning` (this slot's flashes: distance, bearing, ground or not, start time), and
+       `__dream.lightningOn(false)` with `__dream.filmStep(0)` (redraws the same moment) for an A/B at one instant.
+     - **Tested** in `test/lightning.test.js`: the hash is pinned; a cell at full storm flashes ~22% of slots, inside the
+       slot and off the cell's edges; weak storms don't flash; flashes are the same for every viewer in a slot; the slot
+       counts within the hour as the shader's clock does; an air point maps back to its place; a bolt runs from cloud to
+       ground and ends where it strikes; thunder's delay and the log's wording.
+     - **Seen (headless, desktop and Pixel 7, film mode, no page errors):** over Lake Victoria at 03:10 local on 16
+       December (`?seed=7&born=land&lat=-0.75&lon=32.5&alt=1180&heading=120`, aimed at a strike 21 km off), a forked bolt
+       from the lit cloud base down to the lake; from 16 km up, a storm cell glowing through the cloud tops where the
+       same instant without lightning is dark. `docs/shots/2026-12-16-lightning/`. The thunder isn't heard in headless
+       Chromium (no audio), so it's **unverified** by ear.
+     - **Not true to life:** flash rates are a guess (real tropical storms range from a few flashes a minute to many),
+       there are no cloud-to-cloud spider strokes, and the ground lights the same colour for every flash. Nothing stored
+       or sent; no new data, records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
