@@ -2394,7 +2394,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        foothill ridges where `main` has none; from 2.5 km up on a phone, caps standing on the peaks ahead. The log
        line fires there in the afternoon and not at 8 in the morning. `docs/shots/2026-12-13-valley-winds/`.
      - **Not true to life:** the texture's 3.75 km cells see ranges and big peaks, not single crags, so small hills
-       get nothing; there's no valley fog at dawn (cloud lives above the base, 1.5 km over the broad land); the
+       get nothing; there's no valley fog at dawn (cloud lives above the base, 1.5 km over the broad land; it came 12-17, below); the
        caps don't drift up-valley with a real valley wind, they just sit over the high ground; real afternoon storms
        depend on the day's moisture, which this only partly reads (through the cover already there). Nothing stored
        or sent; no new data, records, lexicons or scopes.
@@ -2502,6 +2502,55 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Not true to life:** flash rates are a guess (real tropical storms range from a few flashes a minute to many),
        there are no cloud-to-cloud spider strokes, and the ground lights the same colour for every flash. Nothing stored
        or sent; no new data, records, lexicons or scopes.
+   - **Valley fog at dawn (built 12-17, overnight):** from the valley winds' own "Not true to life" ("there's no valley
+     fog at dawn") and the 12-16 log's "Next" ("valley fog at dawn").
+     - **What it does:** on a clear, still night the ground loses its heat to the sky, the air touching it cools, and being
+       heavier it drains downhill and pools in the valleys. From about 20:30 local solar time the pools start to fill with
+       fog, thickest by 3 in the morning. At dawn, from a summit, the valleys are a still white sea, lit gold and rose
+       by the low sun, with the ridges standing out of it; down in it, a white-lavender murk where trees fade out a
+       few hundred metres off and the sky is gone. Once the sun is up (between 6° and 30° of it) the fog burns off; in a
+       winter where the sun stays low it lingers into the late morning, and it's gone by half past one whatever the sun
+       does.
+     - **Where it pools (`fogField` in `web/js/valleyfog.js`):** a grid every 500 m out to ±36 km from the world's middle,
+       built once per world from the terrain the world already has (a lake counts at its water's top; the sea gets none).
+       A valley's floor is the lowest ground within 1.5 km, smoothed; its surroundings are the mean within 8 km. Where
+       the surroundings stand 60 m over the floor fog starts to pool, fully from 250 m, and it fills 45% of the valley's
+       depth, up to 260 m (`FOG_POOL`, `FOG_FILL`, `FOG_DEPTH`). Flat land, high or low, gets none.
+     - **When (`fogGrow`, `fogLikely`, `fogAmount`):** by local solar time and the sun's altitude, so it's dawn fog
+       anywhere on Earth. Not every night: a smooth noise a few degrees across, drawn afresh each night (keyed to the
+       night, from 7 p.m. to 7 p.m.), against the climate's chance: 70% of nights in wet climates, 60% in seasonal ones,
+       20% in dry ones (Köppen's moisture regime; dry air seldom cools to its dew point). Cloud keeps the ground warm
+       and a storm's wind stirs the air, so cover over 0.35 (none by 0.8) and storms thin it out. All from place and the
+       real clock, so everyone in a valley sees the same fog; nothing stored or sent.
+     - **Drawn (`web/js/fogsheet.js`):** one sheet per world, with triangles only over the valleys, its top raised in the
+       vertex shader as the night goes on (`uGrow`), with a slow swell; the land cuts it where it rises out, and it
+       thins at its shores and at the grid's edge. Posterized light like the sea's. Hidden whenever there's no fog, so
+       most of the day it costs nothing. Down in it (the eye under its top), the sheet fades and the scene's own fog
+       closes in to ~260 m (times your perception's sight) in white-lavender; the sky pass's new `uMist` hides the sky
+       and clouds the same way.
+     - **The words:** the first morning you're in it, or on high ground looking down on it (40 m or more of fog within
+       8 km below you), in each stretch of country (~220 km), once a night: "Below you the valleys are full of fog, a
+       still white sea with the ridges standing out of it like islands." Or, in it: "Cold air slid down the slopes in
+       the night and pooled here, and the valley has filled with fog. It will lift when the sun is up." (Each has a
+       second wording.) `__dream.valleyFog` shows `{ grow, amount, cover, storm, mist, top, below, kind, triangles }`;
+       `__dream.fogOn(false)` turns it off for an A/B at one instant.
+     - **Tested** in `test/valleyfog.test.js`: a synthetic valley fills on its floor and not on its ridges, a plain or
+       the sea; flat country gets none; from a ridge you look down on it and in the valley you're in it; the timing
+       (none in the afternoon and evening, building at 23:00, full before dawn, still there just after sunrise, gone by
+       late morning; a midwinter morning holds it longer than a midsummer one; by local solar time anywhere); nights
+       are drawn the same for everyone, afresh each night, and dry climates seldom; cloud and storms keep it away.
+     - **Seen (headless, desktop and Pixel 7, no page errors):** above the Rhône valley in Valais
+       (`?seed=7&born=land&lat=46.29&lon=7.47&alt=1700&heading=180`) at 08:15 local on 17 December: the valley a sea of
+       gold-lit fog with the ridges standing out; the same instant with the fog off, for comparison; white and thinning
+       at 10:00; a faint remnant at 13:00. On the valley floor by Sion (`lat=46.23&lon=7.36&alt=2&heading=60`): trees
+       fading into the murk. Both log lines fire. `docs/shots/2026-12-17-valley-fog/`.
+     - **Found while building it:** the sheet seen from underneath covered the whole view, the ground included, so it
+       fades as the eye goes under its top and the scene's fog does the work there (not chased further).
+     - **Not true to life:** the floor and surroundings are worked out on a 500 m grid, so a narrow gorge holds less fog
+       than it should and a broad flat basin (the Po, the Central Valley) none at all, though those fill with fog too;
+       no sea fog or advection fog; the fog doesn't drift down-valley or spill over cols; the thickness is a rule of
+       thumb, not the night's real cooling; the chance per climate is a guess. Nothing stored or sent; no new data,
+       records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,

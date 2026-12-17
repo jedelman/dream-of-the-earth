@@ -51,7 +51,7 @@ const fragmentShader = /* glsl */ `
   uniform float uLogFar;
   uniform float uLat0, uLon0, uKx, uKz, uWindKm;
   uniform vec3 uSunDir, uSunCol, uAmbTop, uAmbBot, uZenith, uHorizon, uHalo, uSunDisc, uFogCol;
-  uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime, uFlashOn;
+  uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime, uFlashOn, uMist;
   uniform vec3 uMoonDir; uniform float uMoonUp;
   uniform vec4 uPlanets[8]; uniform vec3 uPlanetCols[8]; uniform float uPlanetDay;
   uniform float uShadow;
@@ -505,6 +505,8 @@ const fragmentShader = /* glsl */ `
       // Where a cloud hides what's behind it, the transparent things drawn next should be hidden too.
       if (tHalf > 0.0) gl_FragDepth = min(gl_FragDepth, log2(1.0 + tHalf * cosF) / uLogFar);
     }
+    // Down in the valley fog: the sky and the clouds above it are lost in the murk (the land is fogged by its own shaders).
+    if (uMist > 0.0) { bg = mix(bg, uFogCol, uMist * (open ? 1.0 : fogAt(tScene))); sunMask *= 1.0 - uMist; }
     gl_FragColor = vec4(bg, sunMask);
   }`;
 
@@ -565,7 +567,7 @@ export function buildSkyShader() {
     uLat0: U(0), uLon0: U(0), uKx: U(1), uKz: U(1), uWindKm: U(0),
     uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunCol: U(new THREE.Color()), uAmbTop: U(new THREE.Color()), uAmbBot: U(new THREE.Color()),
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
-    uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0),
+    uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uMist: U(0),
     uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0),
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
@@ -592,9 +594,9 @@ export function buildSkyShader() {
   return {
     /**
      * frame: the world frame; sun: { altitude, dir }; day 0..1; fog: { near, far, color (linear) };
-     * clouds: whether to draw them; steps: march steps (the detail governor's).
+     * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1).
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0 }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
@@ -638,6 +640,7 @@ export function buildSkyShader() {
       uniforms.uMonsoon.value = declination(unix - MONSOON_LAG) / 23.44;
       uniforms.uClouds.value = clouds ? 1 : 0;
       uniforms.uUnder.value = underwater ? 1 : 0;
+      uniforms.uMist.value = mist;
       uniforms.uSteps.value = Math.max(8, Math.min(64, Math.round(steps)));
       camera.updateMatrixWorld();
       uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
