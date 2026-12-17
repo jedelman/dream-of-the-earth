@@ -31,7 +31,7 @@ and behind a range. On sunny afternoons a line of cumulus forms a little inland 
 as the day goes on, with the coastal sea clear; at night a fainter line sits just offshore. Among mountains on a summer afternoon the air climbs the slopes and every summit wears a cap of cumulus (storms, in warm air), with the valleys between clear; at night the summits clear. Big lakes breathe breezes too: on a summer afternoon the sky over the water clears and cumulus builds inland from the shore. Over the tropical
 continents the rains follow the sun: a wet season of overcast and storms in summer, a clear dry season in winter
 (India, the Sahel, northern Australia), and the log tells you which you've arrived in. Storms flicker with lightning,
-some of it striking the ground, and the thunder comes late by the distance (three seconds a kilometre). Everyone shares the same sky, flashes included.
+some of it striking the ground, and the thunder comes late by the distance (three seconds a kilometre). On clear, still nights the cold air drains into the valleys, and by dawn they're full of fog: from a summit, a white sea with the ridges standing out of it; down in it, a murk where trees fade a few hundred metres off. It burns off once the sun is up. Everyone shares the same sky, flashes and fog included.
 
 **Landmarks:** the menu at the top right carries you to a place in every biome (and a few sky views), at a
 moment with good light.

@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, lakeBreezeHere, lakeBreezeLine, weatherAt } from "./weather.js";
 import { makeBolts } from "./boltfx.js";
+import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
+import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
 import { lightningLine } from "./lightning.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
@@ -80,7 +82,7 @@ import { buildBursts } from "./bursts.js";
 import { buildDirector, squeakShot, treeShot, butterflyShot, beingShot, arriveShot, boardShot, cairnShot, portraitShot, portraitAngle, portraitDistance } from "./director.js";
 import { buildSkyBeings } from "./skybeings.js";
 import { randomStats, parseStats, speeds, STATS, MAX, TYPICAL_SCALE, statsList, sightOf, SEE_BEINGS, JUMP_G } from "./stats.js";
-import { biomeFor, koppenCode, BIOMES } from "./biome.js";
+import { biomeFor, koppenCode, BIOMES, KOPPEN } from "./biome.js";
 import { buildPlants } from "./plants.js";
 import { buildInsects } from "./insects.js";
 import { buildCritters } from "./critters.js";
@@ -442,7 +444,39 @@ function discoverPlaces() {
   if (added) keepAtlas();
   knowBasin(ll);
   wade();
-  if (!state.ride) { seasonHere(ll); valleyHere(ll); lakeBreezeNear(ll); }
+  if (!state.ride) { seasonHere(ll); valleyHere(ll); lakeBreezeNear(ll); valleyFogNear(ll); }
+}
+// Valley fog (12-17): on a clear, still night the cold air drains into the valleys and fills them with fog by dawn; it
+// burns off once the sun is up. The sheet shows it (fogsheet.js); the first morning you're in it, or above it looking down
+// on it, in a stretch of country (~220 km), the log says so, once a night.
+const vfog = { at: -Infinity, grow: 0, amount: 0, on: true, said: "", mist: 0 };
+function valleyFogTick(t, unix) {
+  window.__dream.fogOn = (on) => { vfog.on = !!on; vfog.at = -Infinity; };
+  if (!world || !vfog.on || state.ride || state.realm || view.underwater) { vfog.amount = 0; vfog.mist = 0; updateFogSheet(world?.fogSheet, { grow: 0, amount: 0 }); return 0; }
+  if (t - vfog.at > 2) {
+    vfog.at = t;
+    const ll = world.frame.toLatLon(state.pos.x, state.pos.z), w = weatherHere(ll.lat, ll.lon, unix), k = KOPPEN[koppenAt(ll.lat, ll.lon)];
+    vfog.grow = fogGrow(ll.lat, ll.lon, unix);
+    vfog.amount = fogAmount(ll.lat, ll.lon, unix, w.cover, w.storm, k ? k[1] : "wet");
+    vfog.cover = w.cover; vfog.storm = w.storm;
+  }
+  // Inside it: how far under its top the eye is.
+  const top = vfog.amount > 0 ? fogTopAt(world.fogSheet.field, camera.position.x, camera.position.z, vfog.grow) : null;
+  const k = top == null ? 0 : vfog.amount * Math.min(1, Math.max(0, (top - camera.position.y + 3) / 12));
+  vfog.mist = k * k * (3 - 2 * k);
+  window.__dream.valleyFog = { ...window.__dream.valleyFog, grow: vfog.grow, amount: vfog.amount, cover: vfog.cover, storm: vfog.storm, mist: vfog.mist, eyeTop: top };
+  return vfog.mist;
+}
+function valleyFogNear(ll) {
+  if (state.realm || !world) return;
+  const f = world.fogSheet.field, top = fogTopAt(f, state.pos.x, state.pos.z, vfog.grow);
+  const below = vfog.amount > 0 ? fogBelow(f, state.pos.x, state.pos.z, state.pos.y, vfog.grow) : 0, kind = fogHere(top, state.pos.y, below, vfog.amount);
+  window.__dream.valleyFog = { ...window.__dream.valleyFog, top, below, kind, triangles: world.fogSheet.triangles };
+  if (!kind) return;
+  const key = `${fogNight(ll.lon, realNow())}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+  if (key === vfog.said) return;
+  vfog.said = key;
+  logLine(fogLine(kind, Math.round(ll.lat * 7 + ll.lon * 3)), "sky");
 }
 // Lake breezes (12-14): a big lake breathes a breeze as the sea does. The sky shows it; on a summer afternoon by its shore
 // (or a night out on it), the log names it, once a day (or night) for each stretch of country (~220 km).
@@ -852,6 +886,7 @@ async function buildWorld(lat, lon) {
   const inland = buildInland(frame, terrain);
   terrain.wet = inland.wet; terrain.nearWet = inland.nearWet; // plants, critters and insects keep out of the water
   terrain.lakeAt = inland.lakeAt;
+  const fogSheet = buildFogSheet((x, z) => { const l = inland.lakeAt(x, z); return l ? lakeTop(l) : terrain.heightAt(x, z); }); // where the night's cold air pools
   const highways = buildHighways(frame, terrain.heightAt);
   const stones = buildStones(highways.pillars, terrain.heightAt);
   const beings = buildSkyBeings(frame, terrain.heightAt);
@@ -866,9 +901,9 @@ async function buildWorld(lat, lon) {
   const waymarks = buildWaymarks(frame, terrain);
   waymarks.set(waymarkItems());
   const group = new THREE.Group();
-  group.add(terrain.mesh, inland.group, highways.group, stones.group, beings.group, plants.group, insects.group, critters.group, fish.group, shrines.group, finds.group, doors.group, waymarks.group);
+  group.add(terrain.mesh, inland.group, fogSheet.mesh, highways.group, stones.group, beings.group, plants.group, insects.group, critters.group, fish.group, shrines.group, finds.group, doors.group, waymarks.group);
   layerTransparent(group); // glows, sparkles and fireflies draw after the sky
-  return { frame, terrain, inland, highways, stones, beings, plants, insects, critters, fish, shrines, finds, doors, waymarks, group };
+  return { frame, terrain, inland, fogSheet, highways, stones, beings, plants, insects, critters, fish, shrines, finds, doors, waymarks, group };
 }
 function swapWorld(next, place) {
   if (place) {
@@ -3560,6 +3595,7 @@ function movedOnce(e) {
 addEventListener("keydown", movedOnce);
 
 // ---- Loop ----
+const mistColour = new THREE.Color(), fogLight = new THREE.Color();
 let sunState = null, lastSun = -Infinity, lastHud = -Infinity, sunAheadWas = false;
 const t0 = performance.now();
 let last = t0;
@@ -3615,6 +3651,13 @@ function frame() {
     // Capped inside the outer terrain ring, so from high up its edge melts into haze.
     scene.fog.far = Math.min(440000, Math.max(40000, horizonM * 1.2)) * sightOf(body().perception); // perception: how far you see
     scene.fog.near = scene.fog.far * 0.25;
+    // Down in the valley fog (12-17): a white-lavender murk, a few hundred metres deep, lit by whatever light there is.
+    const mist = valleyFogTick(t, unixAt(t));
+    if (mist > 0) {
+      scene.fog.color.lerp(mistColour.setRGB(0.82, 0.8, 0.9).multiplyScalar(0.2 + 0.8 * day), mist);
+      scene.fog.far += (260 * sightOf(body().perception) - scene.fog.far) * mist;
+      scene.fog.near += (12 - scene.fog.near) * mist;
+    }
   }
   if (world) world.highways.group.visible = !underwater && seesLey();
   sea.underwater = underwater;
@@ -3626,6 +3669,8 @@ function frame() {
   sea.mesh.position.set(camera.position.x, state.realm ? 0 : tide.y, camera.position.z); // its waves are keyed to world position
   sea.update(t, dir, day, horizon);
   updateInland(t, dir, day, horizon, tide.y);
+  { const g = sunInfo.gold * (sunState.altitude > -4 ? 1 : 0); fogLight.setRGB(1, 0.97 - 0.2 * g, 0.95 - 0.3 * g).multiplyScalar(0.22 + 0.78 * day); }
+  updateFogSheet(world?.fogSheet, { grow: vfog.grow, amount: state.realm || underwater ? 0 : vfog.amount, t, sunDir: dir, day, sunCol: fogLight, mist: vfog.mist });
   // The shared clock: the real one, or ?t= when it's fixed. Sky beings and
   // clouds follow it, so every player sees the same sky.
   const unix = unixAt(t);
@@ -3708,7 +3753,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }
