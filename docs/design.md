@@ -698,7 +698,27 @@ Jason: "Maybe we could add small creatures? Bunnies and frogs and little birds".
   line, waited, and brought them home within about 20 s of Nyo leaving; no page errors. `__dream.broods()` gains `lead`
   (her phase). At the game's pixel scale a duck at 10 m is a few pixels, so the shots
   (`docs/shots/2026-12-09-lead-away/`) are crops.
-- **Next, maybe:** a froglet that hops along after you a little way, like its parents.
+- **A froglet that hops after you a little way (built 12-18, overnight; `FROGLET_ALONG`, `frogletGoesAlong`,
+  `boldestFroglet`, `frogletAlongStart`, `frogletAlongStep`, `hopBackAt` in `critterlife.js`).** This section's own "Next,
+  maybe": "a froglet that hops along after you a little way, like its parents". **When the froglets have come to sit by
+  you** (you kept still, or looked at them) **and you then move off gently** (faster than 0.8 m/s, slower than a rush's
+  6, on the ground, with nothing else following you), the boldest of them, the one nearest you, hops after you ("One
+  froglet hops after you. It's very small: go slowly, and it'll come along a little way."). It leaps the way a grown frog
+  does (`leapAlongStep`, which now takes its numbers as a parameter), only smaller: leaps of 1.2 to 4.5 m, so it keeps
+  up with a crouch (Shift, up to 5 m/s) and to about 8 m/s, and a trot of 12 m/s leaves it behind within a few seconds.
+  A tiny croak now and then; it plops into the water after you and swims, but keeps to fresh water and its banks. It
+  goes back after 45 s, 90 m from its place, when you're 25 m ahead, or when you go where it won't (inland past the
+  banks, the sea, the air), with its own line for each, and hops back to its place among the others (`hopBackAt`).
+  Another 30 s before one from the same bank comes again. One follower at a time: whistling to a bird (or petting a
+  bunny, booping a frog, quacking at a duck) sends the froglet back. Like every follower, this phone's alone: nothing
+  stored or sent; no new data, records, lexicons or scopes. Tests: 1 (`test/froglets.test.js`: when it comes and when
+  not; which one; keeps up with a crouch, no jumps, small leaps, croaks; left behind at a trot; tires; waits at the
+  bank's edge and goes back; the hop back; the words). Headless (desktop and Pixel 7) on the Mekong at Vientiane
+  (17.95905, 102.5985) on the real date (day 116 of one frog's season, four froglets out): a look, then a crouch-walk of
+  14 s with the froglet 2.3 to 4.5 m behind Nyo, then a run inland, and it went back ("keeps to the water and its
+  banks"); no page errors. `__dream.critterFollower()` reports it (`kind: "froglet"`). At the game's scale a froglet
+  is a few pixels behind Nyo, so the shots (`docs/shots/2026-12-18-froglet-along/`) include a crop. **My calls, not
+  Jason's:** the trigger (moving off after they've come to you, rather than a new prompt), the numbers and the words.
 
 ### Under the sea: shoals and kelp (built 11-19, overnight)
 On the list since the first nights ("maybe kelp and fish underwater"): a sea-born creature dives into an empty sea, with

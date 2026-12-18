@@ -345,8 +345,8 @@ export function leapAlongStart(c, from, t, inWater = false) {
  * then), plop (it has just leapt into the water) }. "stay": you went where it won't (the sea, away from the water, up
  * into the air) and stayed there.
  */
-export function leapAlongStep(c, f, me, where, dt, t) {
-  const L = LEAP_ALONG, seed = Math.floor(c.seed * 1e6);
+export function leapAlongStep(c, f, me, where, dt, t, L = LEAP_ALONG) {
+  const seed = Math.floor(c.seed * 1e6);
   const leg = Math.floor((t - f.t0) / 8);
   const g = hash2(seed, leg, 171);
   const toMe = { x: f.x - me.x, z: f.z - me.z };
@@ -359,7 +359,7 @@ export function leapAlongStep(c, f, me, where, dt, t) {
   // A leap begins: toward its spot, as far as it'll go in one, onto ground (or water) it may go to; if it can't, a
   // shorter one; if not even that, it waits at the edge.
   if (!f.leap && t >= f.restUntil && d > 1.2) {
-    const len = Math.min(d, Math.max(L.leap[0], Math.min(L.leap[1], L.leap[0] + 0.35 * me.speed)));
+    const len = Math.min(d, Math.max(L.leap[0], Math.min(L.leap[1], L.leap[0] + (L.gain ?? 0.35) * me.speed)));
     let to = null, w = null;
     for (const k of [1, 0.5]) {
       const x = f.x + ((goal.x - f.x) / d) * len * k, z = f.z + ((goal.z - f.z) / d) * len * k, ww = where(x, z);
@@ -787,6 +787,50 @@ export function plopAt(from, site, s) {
   if (s < plopS + underS) return { x: site.x, z: site.z, under: 1, lift: 0 };
   const u = (s - plopS - underS) / backS, m = smooth(u); // climbs back out, slowly
   return { x: site.x + (from.x - site.x) * m, z: site.z + (from.z - site.z) * m, under: u < 0.15 ? 1 : 0, lift: Math.abs(Math.sin(Math.PI * u * 4)) * 0.35 };
+}
+
+// ---- A froglet that hops along after you a little way (12-18, overnight) ----
+// The small creatures' "Next, maybe": "a froglet that hops along after you a little way, like its parents". When the
+// froglets have come to sit by you (you kept still, or looked at them) and you then move off gently, the boldest of
+// them, the one nearest you, hops after you. It leaps the way a grown frog does (leapAlongStep), only smaller and
+// slower, so it keeps up only if you go slowly (a crouch, Shift, is about right); it keeps to fresh water and its banks;
+// and soon it hops back to its place on the bank with the others. This phone's alone: nothing stored or sent.
+
+/** As LEAP_ALONG, for a froglet: shorter leaps (m) that lengthen less with your speed (gain), a shorter way from its
+ * place (leash, m) and behind you (lag, m), sooner tired (s); pull: how far the froglets must have come to you before one
+ * follows (0..1); go: how fast you move off for it to come (m/s; a rush sends them all into the water instead); again:
+ * seconds before another from the same bank comes along. */
+export const FROGLET_ALONG = { s: 45, leash: 90, lag: 25, near: [1.6, 3.2], leap: [1.2, 4.5], gain: 0.6, croak: [5, 10], bank: 36, pull: 0.5, go: [0.8, 6], again: 30 };
+
+/** Whether one of the froglets round you starts hopping after you: they've come to you (pull), you're moving off gently,
+ * on the ground, and nothing else is following you. */
+export function frogletGoesAlong(pull, speed, air, busy) {
+  const G = FROGLET_ALONG;
+  return !busy && pull > G.pull && speed > G.go[0] && speed < G.go[1] && air < 4;
+}
+
+/** Which froglet comes: the nearest to you on the bank (froglets: [{ x, z, under }]), or -1 if none is out. */
+export function boldestFroglet(froglets, me) {
+  let best = -1, bd = Infinity;
+  froglets.forEach((f, i) => { const d = Math.hypot(f.x - me.x, f.z - me.z); if (!f.under && d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+/** A froglet starts following from where it sits (from: { x, z }), its place on the bank (home: { x, z }). Returns the
+ * state for frogletAlongStep, with c: the little frog it leaps as (seed from the brood's and its own number). */
+export function frogletAlongStart(seed, i, from, home, t, inWater = false) {
+  const c = { seed: frac(seed * 7.31 + i * 0.137 + 0.5), size: FROGLET.size, x: home.x, z: home.z };
+  return { ...leapAlongStart(c, from, t, inWater), c, i };
+}
+
+/** One step of a froglet following: as leapAlongStep, with the froglet's own numbers. */
+export const frogletAlongStep = (f, me, where, dt, t) => leapAlongStep(f.c, f, me, where, dt, t, FROGLET_ALONG);
+
+/** Back to its place on the bank after following you: { x, z, lift, yaw, hopping } at u (0 .. 1) of the way, a hop every
+ * 2.5 m or so. */
+export function hopBackAt(from, to, u) {
+  const k = smooth(Math.max(0, Math.min(1, u))), D = Math.hypot(to.x - from.x, to.z - from.z), hp = (k * Math.max(1, Math.round(D / 2.5))) % 1;
+  return { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k, lift: u < 1 ? Math.sin(Math.PI * hp) * 0.5 : 0, yaw: Math.atan2(-(to.x - from.x), -(to.z - from.z)), hopping: u < 1 };
 }
 
 /**

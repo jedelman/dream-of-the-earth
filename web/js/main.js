@@ -2141,6 +2141,13 @@ let fledAt = -10, fledEver = false, chorusAt = 0, binkyAt = -30, plopAt = -60, d
 let pondNewsAt = -60, pondNews = 0;
 function critterNews(events, t, sunAltitude) {
   for (const ev of events) {
+    if (ev.c.kind === "froglet") { // a froglet hopping after you (12-18): a tiny croak now and then, and when it goes back
+      if (ev.what === "song") { sound.croak(2.6, true); continue; }
+      if (ev.what === "plop") { sound.bubble(1); if (t - plopAt > 30) { logLine(`Plip: the ${ev.c.name} hops into the water after you.`, "creature"); plopAt = t; } continue; }
+      if (ev.what === "start") sound.croak(2.6, true);
+      logLine(followLine(ev.what, ev.c.name, "froglet"), "creature");
+      continue;
+    }
     if (ev.c.kind === "spawn") { // tadpoles scattered by a rush, or come to you as you keep still (12-02)
       const fl = ev.c.froglets > 0; // froglets on the bank (12-03): plop back into the water, or hop over as you keep still
       if (ev.what === "nibble") { if (fl) sound.croak(2.6, true); else sound.bubble(3); }
