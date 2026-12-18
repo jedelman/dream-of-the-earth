@@ -2,7 +2,7 @@
 // kind. Where they are comes from critterlife.js (homes by biome, a day on the shared clock); what they do about you
 // is decided here, on this phone only: rush at one and it runs, touch one gently and it answers.
 import * as THREE from "three";
-import { KINDS, critterHomes, residentHome, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, leadAwayWanted, leadAwayStart, leadAwayStep, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt } from "./critterlife.js";
+import { KINDS, critterHomes, residentHome, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, leadAwayWanted, leadAwayStart, leadAwayStep, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt, FROGLET_ALONG, frogletGoesAlong, boldestFroglet, frogletAlongStart, frogletAlongStep, hopBackAt } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
@@ -146,6 +146,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   const froglets = mesh("froglet"); // and froglets climbing out onto the bank at the end of it (12-03)
   group.add(jelly.m, tadpoles.m, froglets.m);
   let ponds = []; // [{ key, frog, sp, site, w (the water's top), clumps, c0, t0, centre, ring, scatterAt, gatherUntil, still }]
+  let along = null; // a froglet hopping after you (12-18): { pd, f (frogletAlongStart's), now: { x, y, z, swim } }
   const local = new Map(); // key -> { startle: { t0, from, away } | null, back: { t0, from } | null, calmUntil, touchAt }
   let residents = []; // buildings' residents, in world metres (set by setResidents)
   let centre = null, all = [], frameT = 0, lastT = null, followKey = null; // followKey: the little bird, bunny, frog or duck following you, if any
@@ -191,6 +192,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
     ducklings.m.count = di;
     // By about two in three frogs that live by the water, in their season: spawn, then tadpoles, in the nearest shallows.
     ponds = [];
+    along = null; // its bank is gone from round you
     let ci = 0, ti = 0, fi = 0;
     for (const c of all) {
       const sp = c.kind === "frog" && terrain.wet ? spawnOf(c, ll.lat, frameT) : null;
@@ -314,7 +316,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       if (pd.still > SPAWN.still && !pd.cameTo && t - pd.scatterAt > 4) { pd.cameTo = true; pd.gatherUntil = t + GATHER_S; events.push({ c: pondOut(pd), what: "nibble" }); }
       if (pd.cameTo && pd.still > SPAWN.still) pd.gatherUntil = Math.max(pd.gatherUntil, t + 1); // they stay while you keep still
     }
-    if (fl) placeFroglets(pd, me, dt, t);
+    if (fl) placeFroglets(pd, me, dt, t, events);
     if (sp.n) {
       const scattered = t - pd.scatterAt < 2.5, gathering = t < pd.gatherUntil;
       const want = gathering ? gatherPoint(pd, me) : pd.site, wantRing = scattered ? SPAWN.ring * 2.6 : gathering ? 1.4 : SPAWN.ring;
@@ -339,31 +341,66 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
    * A brood's froglets on the bank: hopping about their places; plopping back into the water after a rush and climbing
    * out again; hopping over to you (on dry ground) while you keep still or after you look at them.
    */
-  function placeFroglets(pd, me, dt, t) {
+  function placeFroglets(pd, me, dt, t, events) {
     const sp = pd.sp, list = frogletsAt(pd.site, pd.frog, sp.froglets, pd.frog.seed, t, terrain.wet);
     const want = t < pd.gatherUntil && t - pd.plopAt > FROGLET.plopS + FROGLET.underS + FROGLET.backS ? 1 : 0;
     pd.pull += (want - pd.pull) * Math.min(1, dt * (want ? 0.8 : 0.5));
+    // Come to sit by you, then you move off gently: the boldest hops after you (12-18).
+    const air = me.y - me.ground;
+    if (!along && pd.fnow.length && t - (pd.alongEnd ?? -99) > FROGLET_ALONG.again && frogletGoesAlong(pd.pull, me.speed, air, !!followKey)) {
+      const i = boldestFroglet(pd.fnow, me);
+      if (i >= 0 && list[i]) {
+        const from = pd.fnow[i];
+        along = { pd, f: frogletAlongStart(pd.frog.seed, i, { x: from.x, z: from.z }, list[i].base, t, !!terrain.wet(from.x, from.z)) };
+        events.push({ c: frogletOut(pd, from), what: "start" });
+      }
+    }
     pd.fnow = list.map((f, i) => {
-      let x = f.x, z = f.z, lift = f.lift, under = 0, yaw = f.yaw;
-      const pl = plopAt(f, pd.site, t - pd.plopAt - i * 0.07); // one after another, plip, plop, plop
-      if (pl) { x = pl.x; z = pl.z; lift = pl.lift; under = pl.under; yaw = Math.atan2(-(pd.site.x - f.x), -(pd.site.z - f.z)); }
+      let x = f.x, z = f.z, lift = f.lift, under = 0, yaw = f.yaw, hopping = f.hopping, swim = 0, mine = false;
+      const back = pd.back && pd.back.i === i ? hopBackAt(pd.back.from, f, (t - pd.back.t0) / pd.back.d) : null;
+      if (back && !back.hopping) pd.back = null;
+      const pl = !(along && along.pd === pd && along.f.i === i) && !back && plopAt(f, pd.site, t - pd.plopAt - i * 0.07); // one after another, plip, plop, plop
+      if (along && along.pd === pd && along.f.i === i) { // hopping after you, a little frog's leaps
+        const step = frogletAlongStep(along.f, { x: me.x, z: me.z, air, speed: me.speed }, frogWhere, dt, t), p = step.pose;
+        x = p.x; z = p.z; lift = p.lift / FROGLET.size; yaw = p.yaw; hopping = p.moving; swim = p.swim; mine = true;
+        if (step.song) events.push({ c: frogletOut(pd, p), what: "song" });
+        if (step.plop) events.push({ c: frogletOut(pd, p), what: "plop" });
+        if (step.done) { // back to its place on the bank with the others
+          along = null; pd.alongEnd = t;
+          pd.back = { i, t0: t, from: { x, z }, d: Math.max(1.5, Math.hypot(f.x - x, f.z - z) / 4) };
+          events.push({ c: frogletOut(pd, p), what: step.done });
+        }
+      } else if (back) { x = back.x; z = back.z; lift = back.lift; yaw = back.yaw; hopping = true; }
+      else if (pl) { x = pl.x; z = pl.z; lift = pl.lift; under = pl.under; yaw = Math.atan2(-(pd.site.x - f.x), -(pd.site.z - f.z)); }
       else if (pd.pull > 0.01) { // toward you, to sit 2.5 to 4 m off, but only onto dry ground
         const dx = me.x - f.base.x, dz = me.z - f.base.z, L = Math.hypot(dx, dz) || 1, k = Math.max(0, L - 2.5 - 1.5 * ((i * 0.37) % 1)) * pd.pull;
         const tx = x + (dx / L) * k, tz = z + (dz / L) * k;
         if (!terrain.wet(tx, tz)) { x = tx; z = tz; if (!f.hopping) yaw = Math.atan2(-dx, -dz); }
       }
-      const gy = Math.max(0, terrain.heightAt(x, z)), y = under ? pondTop(pd, x, z) - 1.2 : terrain.wet(x, z) ? pondTop(pd, x, z) - 0.05 : gy;
+      const gy = Math.max(0, terrain.heightAt(x, z)), wy = waterAt(x, z);
+      // A follower swims at the surface of whatever water it's in (it may have gone a long way from this one's).
+      const y = under ? pondTop(pd, x, z) - 1.2 : mine ? gy + ((wy ?? gy) - 0.05 - gy) * swim : terrain.wet(x, z) ? pondTop(pd, x, z) - 0.05 : gy;
       const s = FROGLET.size * (under ? 0.001 : 1), br = 1 + Math.sin(t * BREATH_RATE.frog * 1.4 + i * 1.9) * BREATH_AMP.frog * BREATH.animal;
-      e.set(f.hopping ? -0.3 : 0, yaw, 0);
+      e.set(hopping ? -0.3 : 0, yaw, 0);
       q.setFromEuler(e);
       sc.set(s / Math.sqrt(br), s * br, s / Math.sqrt(br));
       froglets.m.setMatrixAt(pd.f0 + i, m4.compose(p3.set(x, y + lift * FROGLET.size, z), q, sc));
-      return { x, y, z, under: !!under };
+      if (mine && along) along.now = { x, y: y + lift * FROGLET.size, z, swim, waiting: along.f.waiting }; // (gone home this frame: along is null)
+      return { x, y, z, under: !!under, along: mine };
     });
+  }
+  /** A froglet hopping after you, for the news: { key, kind: "froglet", name ("froglet" or "toadlet"), x, z, size }. */
+  const frogletOut = (pd, p) => ({ key: `${pd.key}f`, kind: "froglet", name: pd.sp.toad ? "toadlet" : "froglet", x: p.x, z: p.z, size: FROGLET.size });
+  /** Sends the froglet following you back to its place on the bank, quietly (something else came along). */
+  function frogletHome(t) {
+    if (!along) return;
+    const { pd, f, now } = along;
+    along = null; pd.alongEnd = t;
+    if (now) pd.back = { i: f.i, t0: t, from: { x: now.x, z: now.z }, d: 3 };
   }
   /** A pond as something to look at: { key, kind: "spawn", name, x, y, z, size, ... }. */
   function pondOut(pd) {
-    const out = pd.sp.froglets.length && pd.fnow.filter((f) => !f.under);
+    const out = pd.sp.froglets.length && pd.fnow.filter((f) => !f.under && !f.along);
     let at = pd.sp.n ? pd.centre : pd.site, y = null;
     if (out && out.length) { at = { x: out.reduce((a, f) => a + f.x, 0) / out.length, z: out.reduce((a, f) => a + f.z, 0) / out.length }; y = out.reduce((a, f) => a + f.y, 0) / out.length; }
     return { key: pd.key, kind: "spawn", name: pd.sp.name, x: at.x, y: y ?? pondTop(pd, at.x, at.z), z: at.z, size: 1, n: pd.sp.n, clumps: pd.sp.clumps, egg: pd.sp.egg, legs: pd.sp.legs, froglets: pd.sp.froglets.length, off: pd.sp.froglets.some((f) => f.age > 8), brood: 0 };
@@ -522,6 +559,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
       // A duck comes along and paddles after you when you swim (11-30).
       // A mother with a brood keeps to it (12-01): she quacks back, but doesn't come along.
       if (c.kind === "bird" || c.kind === "bunny" || (c.kind === "duck" && !c.brood) || (c.kind === "frog" && frogMayGo(where))) {
+        frogletHome(t); // a froglet following you hops back to its bank
         const old = followKey && followKey !== key ? local.get(followKey) : null, oc = old && all.find((q) => q.key === followKey);
         if (old && old.follow) { // the one following you before flies home, quietly
           const f = old.follow, idle = oc ? idleAt(oc, frameT, oc.perch) : f;
@@ -542,6 +580,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
     },
     /** The little bird, bunny, frog or duck following you now: { key, kind, name, x, y, z, flying, waiting, swimming } or null. */
     get follower() {
+      if (along && along.now) { const n = along.now, o = frogletOut(along.pd, n); return { key: o.key, kind: "froglet", name: o.name, x: n.x, y: n.y, z: n.z, flying: false, waiting: !!n.waiting, swimming: n.swim > 0.5 }; }
       const c = followKey && all.find((q) => q.key === followKey);
       const f = c && local.get(c.key)?.follow;
       return c && c.now && c.now.following ? { key: c.key, kind: c.kind, name: c.name, x: c.now.x, y: c.now.y, z: c.now.z, flying: c.now.flying, waiting: !!(f && f.waiting), swimming: c.kind === "duck" || !!(f && f.swim > 0.5) } : null;

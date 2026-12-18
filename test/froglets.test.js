@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { critterHomes, SPAWN, FROGLET, spawnOf, frogletsOut, frogletsAt, plopAt } from "../web/js/critterlife.js";
-import { frogletLine, promptFor } from "../web/js/interactions.js";
+import { critterHomes, SPAWN, FROGLET, spawnOf, frogletsOut, frogletsAt, plopAt, LEAP_ALONG, FROGLET_ALONG, frogletGoesAlong, boldestFroglet, frogletAlongStart, frogletAlongStep, hopBackAt, frogMayGo } from "../web/js/critterlife.js";
+import { frogletLine, promptFor, followLine } from "../web/js/interactions.js";
 
 const DAY = 86400;
 const at = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
@@ -73,4 +73,72 @@ test("froglets have their own words and prompt", () => {
   assert.match(frogletLine({ name: "toadlets", froglets: 5, n: 0, off: true }, "Nyo", 3, 0), /toads/);
   assert.match(frogletLine({ name: "froglets", froglets: 5 }, "Nyo", 3, 0, "plop"), /water|shallows/);
   assert.match(frogletLine({ name: "toadlets", froglets: 5 }, "Nyo", 3, 0, "still"), /toadlet/);
+});
+
+test("a froglet that has come to you hops after you when you move off gently, slower than its parents, and goes back", () => {
+  // When: the froglets have come to you, you move off gently, on the ground, and nothing else follows you.
+  assert.equal(frogletGoesAlong(0.9, 2, 0, false), true);
+  assert.equal(frogletGoesAlong(0.2, 2, 0, false), false, "they haven't come to you");
+  assert.equal(frogletGoesAlong(0.9, 0.2, 0, false), false, "you're keeping still");
+  assert.equal(frogletGoesAlong(0.9, 9, 0, false), false, "a rush sends them into the water instead");
+  assert.equal(frogletGoesAlong(0.9, 2, 20, false), false, "not from the air");
+  assert.equal(frogletGoesAlong(0.9, 2, 0, true), false, "one follower at a time");
+  // Which: the nearest one that's out on the bank.
+  assert.equal(boldestFroglet([{ x: 0, z: 0 }, { x: 5, z: 0, under: true }, { x: 3, z: 0 }], { x: 6, z: 0 }), 2);
+  assert.equal(boldestFroglet([{ x: 0, z: 0, under: true }], { x: 6, z: 0 }), -1);
+  // A river from x = 30 to 40, banks to 36 m either side, dry past that.
+  const where = (x) => (x >= 30 && x <= 40 ? "water" : x > 30 - FROGLET_ALONG.bank && x < 40 + FROGLET_ALONG.bank ? "bank" : "dry");
+  const home = { x: 26, z: 0 }, dt = 1 / 30;
+  const f = frogletAlongStart(0.42, 3, { x: 25, z: 0 }, home, 0);
+  assert.deepEqual(frogletAlongStart(0.42, 3, { x: 25, z: 0 }, home, 0).c, f.c, "the same froglet on every phone");
+  assert.ok(f.c.size === FROGLET.size && f.i === 3);
+  // You crouch along the bank (north) at 3 m/s: it keeps up, a small leap at a time, no jumps, with a tiny croak.
+  let me = { x: 22, z: 0, air: 0, speed: 3 }, t = 0, r, prev = null, far = 0, up = 0, croaks = 0;
+  for (let k = 0; k < 15 / dt; k++, t += dt) {
+    me = { ...me, z: me.z - 3 * dt };
+    r = frogletAlongStep(f, me, where, dt, t);
+    croaks += r.song;
+    if (prev) assert.ok(Math.hypot(r.pose.x - prev.x, r.pose.z - prev.z) < 0.5, "no jumps");
+    if (k * dt > 5) far = Math.max(far, Math.hypot(r.pose.x - me.x, r.pose.z - me.z));
+    up = Math.max(up, r.pose.lift);
+    assert.ok(frogMayGo(where(r.pose.x)));
+    prev = r.pose;
+    assert.equal(r.done, null, `with you at ${t.toFixed(1)} s`);
+  }
+  assert.ok(far < 10, `keeps up with a slow walk (${far.toFixed(1)} m off at most)`);
+  assert.ok(up > 0.2 && up < 1.5, `small leaps (${up.toFixed(2)} m up)`);
+  assert.ok(croaks >= 1, "a croak now and then");
+  // Walk on at a trot (12 m/s): a grown frog would keep up a while; the froglet is soon left behind.
+  const g = frogletAlongStart(0.42, 3, { x: 25, z: 0 }, home, 0);
+  me = { x: 22, z: 0, air: 0, speed: 12 };
+  for (t = 0, r = { done: null }; t < 20 && !r.done; t += dt) { me = { ...me, z: me.z - 12 * dt }; r = frogletAlongStep(g, me, where, dt, t); }
+  assert.equal(r.done, "lost");
+  assert.ok(t < 6, `left behind soon (${t.toFixed(1)} s)`);
+  assert.ok(FROGLET_ALONG.leap[1] < LEAP_ALONG.leap[1] && FROGLET_ALONG.s < LEAP_ALONG.s && FROGLET_ALONG.leash < LEAP_ALONG.leash, "a smaller, shorter outing than its parents'");
+  // Tired: it turns back on its own after a while, even beside you.
+  const h = frogletAlongStart(0.42, 3, { x: 25, z: 0 }, home, 0);
+  me = { x: 24, z: 0, air: 0, speed: 0 };
+  for (t = 0, r = { done: null }; t < FROGLET_ALONG.s + 2 && !r.done; t += dt) r = frogletAlongStep(h, me, where, dt, t);
+  assert.equal(r.done, "tired");
+  // Inland, past the banks: it waits at the edge, then goes back.
+  const k = frogletAlongStart(0.42, 3, { x: 25, z: 0 }, home, 0);
+  me = { x: 22, z: 0, air: 0, speed: 2 };
+  for (t = 0, r = { done: null }; t < 40 && !r.done; t += dt) { me = { ...me, x: me.x - 2 * dt }; r = frogletAlongStep(k, me, where, dt, t); assert.ok(frogMayGo(where(r.pose.x)), "never off the banks"); }
+  assert.equal(r.done, "stay");
+  // Back to its place, hopping, with no jumps; there at the end.
+  const from = { x: 10, z: -20 }, to = { x: 26, z: 0 };
+  let p0 = hopBackAt(from, to, 0), hops = 0;
+  for (let u = 0.002; u <= 1; u += 0.002) {
+    const p = hopBackAt(from, to, u);
+    assert.ok(Math.hypot(p.x - p0.x, p.z - p0.z) < 0.3, "no jumps");
+    if (p.lift > 0.4 && p0.lift <= 0.4) hops++;
+    p0 = p;
+  }
+  assert.ok(hops >= 5, `hops home (${hops})`);
+  const end = hopBackAt(from, to, 1);
+  assert.ok(Math.hypot(end.x - to.x, end.z - to.z) < 1e-9 && !end.hopping && end.lift === 0);
+  // Its words.
+  assert.match(followLine("start", "froglet", "froglet"), /go slowly/);
+  assert.match(followLine("lost", "toadlet", "froglet"), /toadlet/);
+  for (const w of ["tired", "home", "lost", "stay"]) assert.match(followLine(w, "froglet", "froglet"), /back/);
 });
