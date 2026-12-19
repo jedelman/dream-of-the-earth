@@ -9,9 +9,10 @@
 // whether they're over the horizon. The sky shader draws them (behind the clouds, so an overcast night hides them).
 // Pure, so Node can test it.
 //
-// **From memory (unverified):** the dipole's north pole near 80.7° N, 72.7° W (IGRF, about 2020–2025); the oval's
-// night-side equatorward edge near 66.5° magnetic latitude when quiet, about 2° nearer the equator per step of Kp;
-// the green line's height ~100–200 km, the red ~200–300 km. The dream's lights are brighter and more often busy than
+// **Checked 12-19:** the geomagnetic north pole at 80.85° N, 72.76° W for 2025.0 (BGS's IGRF-14 table,
+// geomag.bgs.ac.uk/education/poles.html; NOAA NCEI gives the same from WMM2025). The oval's equatorward edge "approximately
+// 66 degrees" magnetic latitude at Kp 0, moving "equatorward about 2 degrees for each level of Kp" (NOAA SWPC, "Tips on
+// Viewing the Aurora"). **From memory (unverified):** the green line's height ~100–200 km, the red ~200–300 km. The dream's lights are brighter and more often busy than
 // the real ones, and the oval is simplified to a circle about the dipole pole.
 import { hash3 } from "./lightning.js";
 
@@ -19,7 +20,7 @@ const DEG = Math.PI / 180;
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** The geomagnetic north pole (the dipole's), degrees. The south pole is its antipode. */
-export const GEO_POLE = { lat: 80.7, lon: -72.7 };
+export const GEO_POLE = { lat: 80.85, lon: -72.76 };
 /** Seconds in a slot of activity (the Kp index is three-hourly). */
 export const KP_SLOT = 10800;
 /** Of the days, the share with a magnetic storm (activity lifted all day). */
@@ -64,7 +65,7 @@ export function kpAt(unix) {
 
 /** The oval at an activity: its equatorward and poleward edges (magnetic latitude, degrees). */
 export function ovalAt(kp) {
-  const lo = 66.5 - 2 * kp;
+  const lo = 66 - 2 * kp;
   return { lo, hi: lo + 4 + 0.6 * kp };
 }
 
@@ -99,6 +100,15 @@ export function auroraLook(a) {
   const s = Math.max(a.near, 90);
   const elevation = Math.min(65, Math.max(10, Math.atan((150 - (s * s) / 12742) / s) / DEG));
   return { bearing, elevation };
+}
+
+/**
+ * How much the lights light the land (0..1): a bright display nearly overhead turns snow faintly green; a far glow on
+ * the horizon doesn't. Cloud between dims it (cover 0..1).
+ */
+export function auroraGlow(a, cover = 0) {
+  if (!a) return 0;
+  return a.strength * (1 - smoothstep(150, 600, a.near)) * (1 - 0.85 * Math.min(1, Math.max(0, cover)));
 }
 
 /** The night an aurora belongs to (for saying it once a night): local days, turning at noon. */

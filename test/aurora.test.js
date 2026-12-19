@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { magLat, bearingTo, kpAt, ovalAt, auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, GEO_POLE, KP_SLOT, DARK_ALT } from "../web/js/aurora.js";
+import { magLat, bearingTo, kpAt, ovalAt, auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, GEO_POLE, KP_SLOT, DARK_ALT } from "../web/js/aurora.js";
 
 const at = (y, mo, d, h, m = 0) => Date.UTC(y, mo - 1, d, h, m) / 1000;
 
@@ -103,4 +103,12 @@ test("where to look: toward the oval, low when it's far, high when it's near, up
   assert.ok(far.elevation < near.elevation && near.elevation <= under.elevation, `${far.elevation} ${near.elevation} ${under.elevation}`);
   assert.ok(far.elevation >= 10 && under.elevation <= 65);
   assert.equal(past.bearing, 190);
+});
+
+test("the light on the land: from a display overhead, not from a far glow, dimmed by cloud", () => {
+  const over = { strength: 0.8, near: 0 }, far = { strength: 0.8, near: 640 };
+  assert.ok(auroraGlow(over) > 0.7);
+  assert.equal(auroraGlow(far), 0);
+  assert.ok(auroraGlow(over, 1) < 0.2 * auroraGlow(over));
+  assert.equal(auroraGlow(null), 0);
 });

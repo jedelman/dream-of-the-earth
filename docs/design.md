@@ -2590,16 +2590,24 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        (toward the pole, or away from it when a storm has pushed the oval past you, as it does over Alaska), and red when
        the night is busy. Then the camera looks up past you at it for seven seconds, after any shot already playing, the
        way it looks up at a sky being.
-     - **Not true to life (from memory, unverified):** the pole's place and the oval's latitudes; the real oval is
-       off-centre (further poleward on the day side) and the real Kp isn't a hash; the dream's lights are brighter and
-       busier than real ones. Nothing stored or sent; no new data, records, lexicons or scopes.
+     - **Checked (12-19, at Jason's "keep going on this!"):** the pole is 80.85° N, 72.76° W for 2025.0 (BGS's IGRF-14
+       table, geomag.bgs.ac.uk/education/poles.html; NOAA NCEI gives the same from WMM2025); the oval's edge is
+       "approximately 66 degrees" at Kp 0 and moves "equatorward about 2 degrees for each level of Kp" (NOAA SWPC, "Tips
+       on Viewing the Aurora"). Both are in the code now (the first build had 80.7/72.7 and 66.5, from memory).
+       **Not true to life:** the real oval is off-centre (further poleward on the day side) and the real Kp isn't a
+       hash; the dream's lights are brighter and busier than real ones; the emission heights are from memory
+       **(unverified)**. Nothing stored or sent; no new data, records, lexicons or scopes.
+     - **Its light on the land (12-19, second pass):** a bright display near overhead turns the sky's light green
+       and brightens it a little at night (`auroraGlow`: strength, fading out by 600 km away, cloud cuts 85% of it), so
+       snow and the forest floor take a faint green. A far glow on the horizon lights nothing.
+     - **Look up at it yourself (12-19, second pass):** with the lights up and the sky not overcast, a tap on the open
+       sky (anywhere that isn't a thing or the ground) plays the same look-up shot. The help sheet says so.
      - **Verified:** `npm test` (9 new: magnetic latitude, bearings, activity's spread and smoothness, the oval, where
        it's seen, a year's rates, the words, where to look, the night). Headless, desktop and Pixel 7, at Yellowknife on
        the real date (Kp 2.4, the oval 160 km south: "Curtains of green light hang over the southern sky"), and at
        Anchorage with the page's `Date` moved to 26 Dec 11:00 UTC (Kp 6.9: red tops, pink hems, clouds across it); no
        page errors. Shots in `docs/shots/2026-12-19-aurora/`.
-     - **Next, maybe:** the aurora lighting snow and water faintly green; looking up at it yourself (a key to tip the
-       camera skyward); seen from above in the globe view as a ring.
+     - **Next, maybe:** seen from above in the globe view as a ring; water mirroring it.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
