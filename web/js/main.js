@@ -5,7 +5,7 @@ import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, l
 import { makeBolts } from "./boltfx.js";
 import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
-import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight } from "./aurora.js";
+import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow } from "./aurora.js";
 import { lightningLine } from "./lightning.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
@@ -471,10 +471,11 @@ function valleyFogTick(t, unix) {
 // The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
 // and how busy the night; the sky shader draws it behind the clouds). The first night you see it in a stretch of
 // country, under a sky clear enough, the log says which way to look, once a night.
-const aur = { at: -Infinity, now: null, said: "", look: 0 };
+const aur = { at: -Infinity, now: null, said: "", look: 0, glow: 0, cover: 0 };
+const AUR_SKY = new THREE.Color(0xb9a8ff), AUR_GREEN = new THREE.Color(0x5dffa0);
 function auroraTick(t, unix, sunAlt, ll, underwater) {
   window.__dream.lookAurora = lookAtAurora;
-  if (state.realm || state.ride) { aur.now = null; return null; }
+  if (state.realm || state.ride) { aur.now = null; aur.glow = 0; return null; }
   // A shot already playing (say, arriving) finishes first; then the look, if it's still soon.
   if (aur.look && !director.shot) { if (t - aur.look < 30) lookAtAurora(); aur.look = 0; }
   if (t - aur.at > 2) {
@@ -482,7 +483,9 @@ function auroraTick(t, unix, sunAlt, ll, underwater) {
     const a = auroraAt(ll.lat, ll.lon, unix, sunAlt);
     aur.now = a;
     const cover = world ? weatherHere(ll.lat, ll.lon, unix).cover : 0;
-    window.__dream.aurora = { ...a, cover, kind: auroraKind(a) };
+    aur.cover = cover;
+    aur.glow = underwater ? 0 : auroraGlow(a, cover) * a.dark;
+    window.__dream.aurora = { ...a, cover, kind: auroraKind(a), glow: aur.glow };
     if (world && a.strength > 0.18 && cover < 0.6 && !underwater) {
       const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 4)}:${Math.round(ll.lon / 8)}`;
       if (key !== aur.said) { aur.said = key; logLine(auroraLine(auroraKind(a), a, Math.round(ll.lat * 7 + ll.lon * 3)), "sky"); aur.look = t; }
@@ -490,6 +493,8 @@ function auroraTick(t, unix, sunAlt, ll, underwater) {
   }
   return aur.now;
 }
+/** Whether the lights are up where you are: dark, near enough, and not hidden by cloud. */
+const auroraShows = () => !!aur.now && aur.now.strength > 0.12 && aur.cover < 0.75;
 /** The camera looks up past you toward the lights for a few seconds, the way it looks up at a sky being. */
 function lookAtAurora() {
   if (!aur.now) return false;
@@ -1944,7 +1949,7 @@ function onTap(clientX, clientY) {
   if (!allows("tap")) return; // not held in a ring (its lanes are chosen, not tapped), riding, travelling, or at the globe
   director.input(simT);
   const hit = pick(clientX, clientY);
-  if (!hit) return;
+  if (!hit) { if (auroraShows()) lookAtAurora(); return; } // open sky: with the lights up, look up at them
   const p = state.pos, flat = (x, z) => Math.hypot(x - p.x, z - p.z), v = new THREE.Vector3();
   if (hit.kind === "self") return squeak();
   if (hit.kind === "tree") {
@@ -3596,7 +3601,7 @@ function openHelp() {
     ...group("Touching", [["E", "touch what glints (the bottom-right prompt): trees, creatures, shrines, the water you stand in"], ["Enter", "say something to mutuals nearby"], ["P", "a picture of this moment, to share"], ["Esc", "lift a spell, or wake from a dream"], ["I", "more on the HUD (top left; or tap it)"], ["M", "sound on or off"]]),
     ...group("On a phone", [["Drag", "move and turn"], ["Tap", "go there; close enough, it answers"], ["Pinch", "the camera nearer or farther"], ["✦", "touch what glints"], ["▲ ▼", "show when they do something, and say what (jump, fly, climb; crouch, dive, step off, let go)"], ["☰", "the menus; a dot means something new came"], ["Tilt to steer (in ☰)", "tip the phone to turn, away to go, toward you to slow; a shake squeaks"]]),
     ...group("A controller", [["Left stick", "move and turn"], ["Right stick", "turn; up or down, the camera nearer or farther (or LB · RB)"], ["A", "jump; with Wings, take off and climb; in a ley node's ring, set off"], ["B", "crouch; flying, go down; on a highway, step off; in a ring, let go"], ["X · Y", "touch what glints · take a picture"], ["D-pad", "moves like the left stick (in a ley node's ring: left and right choose, up sets off)"], ["Start", "into the menus (again to leave): the D-pad walks them, A presses, B closes"], ["Back", "Esc"]]),
-    ...group("The dream", [["Shrines", "columns of light: touch one awake for a minute's spell, and again while it holds to enter its dream"], ["Dreams", "gather three lights for a gem"], ["RHIZOME ▾", "set gems; linked ones wake boosts and powers (Wings: flight)"], ["BAG ▾", "what you carry and wear (the prism shows the gold highways: ride one from a ley node's stones)"], ["ATLAS ▾", "a map of where you've been (the rest is cloud): tap a place you found to go back"], ["Waymarks", "river stones with a blue light, up each river from near the sea: read one for the way to the next, touch it again and the water carries you; the last wakes the spring at the source (its stone is the river's own)"], ["River compass", "worn, the HUD's arrow points up the river you're in, to its next waymark"], ["Rivers and lakes", "real ones (Natural Earth's), drawn as water; wade into one and you're told its name"], ["Your creature's name ▾", "change how it looks (its stats, with a moonseed)"], ["BLUESKY ▾", "sign in: your mutuals, their cairns, pigeons"]]),
+    ...group("The dream", [["Shrines", "columns of light: touch one awake for a minute's spell, and again while it holds to enter its dream"], ["Dreams", "gather three lights for a gem"], ["RHIZOME ▾", "set gems; linked ones wake boosts and powers (Wings: flight)"], ["BAG ▾", "what you carry and wear (the prism shows the gold highways: ride one from a ley node's stones)"], ["ATLAS ▾", "a map of where you've been (the rest is cloud): tap a place you found to go back"], ["Waymarks", "river stones with a blue light, up each river from near the sea: read one for the way to the next, touch it again and the water carries you; the last wakes the spring at the source (its stone is the river's own)"], ["River compass", "worn, the HUD's arrow points up the river you're in, to its next waymark"], ["Rivers and lakes", "real ones (Natural Earth's), drawn as water; wade into one and you're told its name"], ["The aurora", "near the magnetic poles on dark, clear nights: tap the open sky to look up at it"], ["Your creature's name ▾", "change how it looks (its stats, with a moonseed)"], ["BLUESKY ▾", "sign in: your mutuals, their cairns, pigeons"]]),
     h("details", { class: "credits" }, h("summary", {}, "Credits"), ...credits()),
   ], { trigger: helpBtn, classes: ["help"] });
 }
@@ -3671,6 +3676,9 @@ function frame() {
   sunLight.target.position.copy(p);
   sunLight.intensity = 0.15 + 2.2 * day;
   hemi.intensity = 0.45 + 0.9 * day;
+  // The aurora lights the land a little: the sky's light turns green, and a bright display overhead brightens it.
+  hemi.color.copy(AUR_SKY).lerp(AUR_GREEN, 0.55 * aur.glow);
+  hemi.intensity += 0.6 * aur.glow * (1 - day);
 
   // Under the sea: a murky blue world. The sky and the highways ignore fog by
   // design, so they're hidden down here, and the surface reads as a ceiling.
