@@ -2571,6 +2571,35 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        no sea fog or advection fog; the fog doesn't drift down-valley or spill over cols; the thickness is a rule of
        thumb, not the night's real cooling; the chance per climate is a guess. Nothing stored or sent; no new data,
        records, lexicons or scopes.
+   - **The aurora (built 12-19, overnight; `aurora.js`, `aurora()` in `skyshader.js`, `auroraTick` in `main.js`):** a
+     change from the last nights' weather, and nothing in the sky lit the long polar nights. Near the magnetic poles on
+     dark nights, curtains of light hang on the auroral oval: green low down (~100–200 km up), red above, a pink hem in a
+     strong storm, with drifting rays and folds, banded like the rest of the sky. The oval is a ring round each
+     geomagnetic pole (the dipole's, 80.7° N 72.7° W, and its antipode); its night-side edge sits at 66.5° magnetic
+     latitude when quiet and 2° nearer the equator per step of activity.
+     - **Shared, not live:** how busy the night is (0–9, like Kp) comes from a hash of the real clock's three-hour
+       slot (exponential, mean 1.7: Kp 5 or more about one slot in sixteen), eased between slots, plus a day-long storm
+       on about 5% of days. So everyone sees the same lights at the same moment, and nothing is fetched or stored. Over a
+       year of dark three-hour slots it shows in Tromsø and Fairbanks ~62–65% of the time, Oslo ~30%, southern England
+       and Seattle ~6–7% (only at Kp 4.3 or more), Hobart ~3%.
+     - **Drawn in the sky shader** behind the clouds (so an overcast night hides it, and clouds pass in front), in
+       front of the Moon. The oval is taken locally as straight walls across the way to the pole; seven slices through
+       its width, and each ray finds how high it is where it crosses each (the Earth curving away). Brightest near local
+       midnight; fades with the stars at dusk and above 20 km of camera height. Costs nothing where it isn't.
+     - **Said once a night** in a stretch of country (~4° by 8°), under a sky less than 60% covered: which way to look
+       (toward the pole, or away from it when a storm has pushed the oval past you, as it does over Alaska), and red when
+       the night is busy. Then the camera looks up past you at it for seven seconds, after any shot already playing, the
+       way it looks up at a sky being.
+     - **Not true to life (from memory, unverified):** the pole's place and the oval's latitudes; the real oval is
+       off-centre (further poleward on the day side) and the real Kp isn't a hash; the dream's lights are brighter and
+       busier than real ones. Nothing stored or sent; no new data, records, lexicons or scopes.
+     - **Verified:** `npm test` (9 new: magnetic latitude, bearings, activity's spread and smoothness, the oval, where
+       it's seen, a year's rates, the words, where to look, the night). Headless, desktop and Pixel 7, at Yellowknife on
+       the real date (Kp 2.4, the oval 160 km south: "Curtains of green light hang over the southern sky"), and at
+       Anchorage with the page's `Date` moved to 26 Dec 11:00 UTC (Kp 6.9: red tops, pink hems, clouds across it); no
+       page errors. Shots in `docs/shots/2026-12-19-aurora/`.
+     - **Next, maybe:** the aurora lighting snow and water faintly green; looking up at it yourself (a key to tip the
+       camera skyward); seen from above in the globe view as a ring.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
