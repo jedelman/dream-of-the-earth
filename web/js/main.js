@@ -5,6 +5,7 @@ import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, l
 import { makeBolts } from "./boltfx.js";
 import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
+import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight } from "./aurora.js";
 import { lightningLine } from "./lightning.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
@@ -466,6 +467,36 @@ function valleyFogTick(t, unix) {
   vfog.mist = k * k * (3 - 2 * k);
   window.__dream.valleyFog = { ...window.__dream.valleyFog, grow: vfog.grow, amount: vfog.amount, cover: vfog.cover, storm: vfog.storm, mist: vfog.mist, eyeTop: top };
   return vfog.mist;
+}
+// The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
+// and how busy the night; the sky shader draws it behind the clouds). The first night you see it in a stretch of
+// country, under a sky clear enough, the log says which way to look, once a night.
+const aur = { at: -Infinity, now: null, said: "", look: 0 };
+function auroraTick(t, unix, sunAlt, ll, underwater) {
+  window.__dream.lookAurora = lookAtAurora;
+  if (state.realm || state.ride) { aur.now = null; return null; }
+  // A shot already playing (say, arriving) finishes first; then the look, if it's still soon.
+  if (aur.look && !director.shot) { if (t - aur.look < 30) lookAtAurora(); aur.look = 0; }
+  if (t - aur.at > 2) {
+    aur.at = t;
+    const a = auroraAt(ll.lat, ll.lon, unix, sunAlt);
+    aur.now = a;
+    const cover = world ? weatherHere(ll.lat, ll.lon, unix).cover : 0;
+    window.__dream.aurora = { ...a, cover, kind: auroraKind(a) };
+    if (world && a.strength > 0.18 && cover < 0.6 && !underwater) {
+      const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 4)}:${Math.round(ll.lon / 8)}`;
+      if (key !== aur.said) { aur.said = key; logLine(auroraLine(auroraKind(a), a, Math.round(ll.lat * 7 + ll.lon * 3)), "sky"); aur.look = t; }
+    }
+  }
+  return aur.now;
+}
+/** The camera looks up past you toward the lights for a few seconds, the way it looks up at a sky being. */
+function lookAtAurora() {
+  if (!aur.now) return false;
+  const { bearing, elevation } = auroraLook(aur.now), b = (bearing * Math.PI) / 180;
+  const at = state.pos.clone().add(new THREE.Vector3(Math.sin(b) * 100, 100 * Math.tan((elevation * Math.PI) / 180), -Math.cos(b) * 100));
+  director.play("aurora", simT, beingShot(state.pos.clone(), at), { dur: 7, blendIn: 1.2, blendOut: 1.5 });
+  return true;
 }
 function valleyFogNear(ll) {
   if (state.realm || !world) return;
@@ -3760,7 +3791,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }

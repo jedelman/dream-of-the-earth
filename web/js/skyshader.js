@@ -55,6 +55,8 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uMoonDir; uniform float uMoonUp;
   uniform vec4 uPlanets[8]; uniform vec3 uPlanetCols[8]; uniform float uPlanetDay;
   uniform float uShadow;
+  uniform vec4 uAur;  // the aurora (aurora.js): x, z toward the pole it's round; km to the oval's near edge (+ that way); its width (km)
+  uniform vec2 uAurK; // how strongly it shows here (0 for none), and how busy the night is (0..1)
   varying vec2 vUv;
 
   #define TWO_R ${(2 * R_EARTH).toFixed(1)}
@@ -386,6 +388,45 @@ const fragmentShader = /* glsl */ `
     return smoothstep(0.0, 0.3, cloud(q, max(h, base + 600.0), cover, storm, 1.0, base));
   }
 
+  // The aurora: curtains on the oval round the magnetic pole, 90–320 km up, taken locally as straight walls across the
+  // way to the pole. Seven slices through the oval's width; a ray finds how high it is where it crosses each one.
+  vec3 aurora(vec3 d) {
+    if (uAurK.x <= 0.0 || d.y < -0.01) return vec3(0.0);
+    float hl = max(length(d.xz), 1e-4);
+    vec2 P = uAur.xy, Q = vec2(-P.y, P.x);
+    float cp = dot(d.xz, P) / hl, cq = dot(d.xz, Q) / hl, tanE = d.y / hl;
+    if (abs(cp) < 0.02) cp = cp < 0.0 ? -0.02 : 0.02;
+    vec3 acc = vec3(0.0);
+    float t = uTime;
+    for (int i = 0; i < 7; i++) {
+      float fi = float(i);
+      float D = uAur.z + uAur.w * (fi + 0.5) / 7.0;
+      float s = D / cp;
+      if (s <= 0.0 || s > 2600.0) continue;
+      float along = s * cq;
+      // The curtain folds: its line wanders across the way, slowly.
+      D += 45.0 * sin(along / 210.0 + t * 0.021 + fi * 1.7) + 22.0 * sin(along / 63.0 - t * 0.047 + fi);
+      s = D / cp;
+      if (s <= 0.0 || s > 2600.0) continue;
+      along = s * cq;
+      float alt = s * tanE - s * s / 12742.0; // km up where the ray crosses it (the Earth curving away)
+      if (alt < 88.0 || alt > 330.0) continue;
+      float green = smoothstep(92.0, 112.0, alt) * (1.0 - smoothstep(140.0, 230.0, alt));
+      float red = smoothstep(165.0, 215.0, alt) * (1.0 - smoothstep(250.0, 330.0, alt)) * (0.35 + 0.9 * uAurK.y);
+      float hem = smoothstep(88.0, 96.0, alt) * (1.0 - smoothstep(100.0, 112.0, alt)) * smoothstep(0.45, 0.8, uAurK.y);
+      // Rays: bright and dark streaks along the curtain, drifting.
+      float ray = texture(tNoise, vec3(along / 47.0, fi * 0.137, t * 0.0021)).r;
+      ray = 0.25 + 0.95 * smoothstep(0.3, 0.75, ray);
+      // Seen edge-on a curtain is brighter (a longer path through it).
+      float path = min(4.0, 0.6 / abs(cp) + 0.4);
+      acc += (vec3(0.22, 1.0, 0.52) * green + vec3(1.0, 0.22, 0.42) * red + vec3(0.95, 0.35, 1.0) * hem) * ray * path;
+    }
+    acc *= 0.16 * uAurK.x * uStars * (1.0 - smoothstep(20000.0, 80000.0, uCam.y));
+    // Banded, like the sky.
+    float L = max(acc.g, max(acc.r, acc.b));
+    return L > 0.0 ? acc * (floor(min(L, 1.0) * 6.0 + 0.5) / 6.0) / L : acc;
+  }
+
   vec3 skyColor(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
     float band = floor(pow(h, 0.45) * 7.0) / 7.0; // banded, like an old palette
@@ -435,7 +476,7 @@ const fragmentShader = /* glsl */ `
       vec3 mc = mix(vec3(0.16, 0.14, 0.27), vec3(0.97, 0.95, 1.0) * (1.0 - mare), lit);
       c = mix(c, mc, smoothstep(1.0, 0.95, r) * uMoonUp);
     }
-    return c;
+    return c + aurora(d); // in front of the Moon: it's only 100 km up
   }
 
   void main() {
@@ -568,7 +609,7 @@ export function buildSkyShader() {
     uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunCol: U(new THREE.Color()), uAmbTop: U(new THREE.Color()), uAmbBot: U(new THREE.Color()),
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
     uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uMist: U(0),
-    uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0),
+    uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0), uAur: U(new THREE.Vector4(0, -1, 1e4, 1)), uAurK: U(new THREE.Vector2(0, 0)),
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
     uPlanetCols: U([0xb9b4d6, 0xfff1c4, 0xff5a3c, 0xe8b886, 0xf3dc8a, 0x8ff3ff, 0x4f6dff, 0xc98bb3].map((h) => new THREE.Color(h))),
@@ -596,7 +637,7 @@ export function buildSkyShader() {
      * frame: the world frame; sun: { altitude, dir }; day 0..1; fog: { near, far, color (linear) };
      * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1).
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0 }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
@@ -641,6 +682,12 @@ export function buildSkyShader() {
       uniforms.uClouds.value = clouds ? 1 : 0;
       uniforms.uUnder.value = underwater ? 1 : 0;
       uniforms.uMist.value = mist;
+      // The aurora (aurora.js, through main): the bearing toward its pole as a direction in the frame (east +x, north -z).
+      if (aurora && aurora.strength > 0.005 && !underwater) {
+        const b = aurora.bearing * DEG;
+        uniforms.uAur.value.set(Math.sin(b), -Math.cos(b), aurora.d0, aurora.width);
+        uniforms.uAurK.value.set(aurora.seen, aurora.kp / 9);
+      } else uniforms.uAurK.value.set(0, 0);
       uniforms.uSteps.value = Math.max(8, Math.min(64, Math.round(steps)));
       camera.updateMatrixWorld();
       uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
