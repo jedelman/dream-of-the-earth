@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
 import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON, LAKE_STORM_KM, LAKE_STORM_LAT } from "./weather.js";
 import { R_EARTH } from "./geo.js";
+import { AURORA_GLSL } from "./auroraglsl.js";
 import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -388,43 +389,19 @@ const fragmentShader = /* glsl */ `
     return smoothstep(0.0, 0.3, cloud(q, max(h, base + 600.0), cover, storm, 1.0, base));
   }
 
-  // The aurora: curtains on the oval round the magnetic pole, 90–320 km up, taken locally as straight walls across the
-  // way to the pole. Seven slices through the oval's width; a ray finds how high it is where it crosses each one.
+  // The aurora (auroraglsl.js has the curtains, shared with the water that mirrors them): drawn where it shows, behind
+  // the clouds, fading with the stars at dusk and as the camera climbs toward the globe.
+  float auroraRay(float along, float fi, float t) {
+    // Rays: bright and dark streaks along the curtain, drifting.
+    float ray = texture(tNoise, vec3(along / 47.0, fi * 0.137, t * 0.0021)).r;
+    return 0.25 + 0.95 * smoothstep(0.3, 0.75, ray);
+  }
+  ${AURORA_GLSL}
   vec3 aurora(vec3 d) {
     if (uAurK.x <= 0.0 || d.y < -0.01) return vec3(0.0);
-    float hl = max(length(d.xz), 1e-4);
-    vec2 P = uAur.xy, Q = vec2(-P.y, P.x);
-    float cp = dot(d.xz, P) / hl, cq = dot(d.xz, Q) / hl, tanE = d.y / hl;
-    if (abs(cp) < 0.02) cp = cp < 0.0 ? -0.02 : 0.02;
-    vec3 acc = vec3(0.0);
-    float t = uTime;
-    for (int i = 0; i < 7; i++) {
-      float fi = float(i);
-      float D = uAur.z + uAur.w * (fi + 0.5) / 7.0;
-      float s = D / cp;
-      if (s <= 0.0 || s > 2600.0) continue;
-      float along = s * cq;
-      // The curtain folds: its line wanders across the way, slowly.
-      D += 45.0 * sin(along / 210.0 + t * 0.021 + fi * 1.7) + 22.0 * sin(along / 63.0 - t * 0.047 + fi);
-      s = D / cp;
-      if (s <= 0.0 || s > 2600.0) continue;
-      along = s * cq;
-      float alt = s * tanE - s * s / 12742.0; // km up where the ray crosses it (the Earth curving away)
-      if (alt < 88.0 || alt > 330.0) continue;
-      float green = smoothstep(92.0, 112.0, alt) * (1.0 - smoothstep(140.0, 230.0, alt));
-      float red = smoothstep(165.0, 215.0, alt) * (1.0 - smoothstep(250.0, 330.0, alt)) * (0.35 + 0.9 * uAurK.y);
-      float hem = smoothstep(88.0, 96.0, alt) * (1.0 - smoothstep(100.0, 112.0, alt)) * smoothstep(0.45, 0.8, uAurK.y);
-      // Rays: bright and dark streaks along the curtain, drifting.
-      float ray = texture(tNoise, vec3(along / 47.0, fi * 0.137, t * 0.0021)).r;
-      ray = 0.25 + 0.95 * smoothstep(0.3, 0.75, ray);
-      // Seen edge-on a curtain is brighter (a longer path through it).
-      float path = min(4.0, 0.6 / abs(cp) + 0.4);
-      acc += (vec3(0.22, 1.0, 0.52) * green + vec3(1.0, 0.22, 0.42) * red + vec3(0.95, 0.35, 1.0) * hem) * ray * path;
-    }
+    vec3 acc = auroraCurtains(d, uAur, uAurK.y, uTime);
     acc *= 0.16 * uAurK.x * uStars * (1.0 - smoothstep(20000.0, 80000.0, uCam.y));
-    // Banded, like the sky.
-    float L = max(acc.g, max(acc.r, acc.b));
-    return L > 0.0 ? acc * (floor(min(L, 1.0) * 6.0 + 0.5) / 6.0) / L : acc;
+    return auroraBands(acc);
   }
 
   vec3 skyColor(vec3 d) {

@@ -5,7 +5,8 @@ import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, l
 import { makeBolts } from "./boltfx.js";
 import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
-import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow } from "./aurora.js";
+import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, ringLine } from "./aurora.js";
+import { setAuroraMirror } from "./auroraglsl.js";
 import { lightningLine } from "./lightning.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
@@ -471,11 +472,11 @@ function valleyFogTick(t, unix) {
 // The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
 // and how busy the night; the sky shader draws it behind the clouds). The first night you see it in a stretch of
 // country, under a sky clear enough, the log says which way to look, once a night.
-const aur = { at: -Infinity, now: null, said: "", look: 0, glow: 0, cover: 0 };
+const aur = { at: -Infinity, now: null, said: "", look: 0, glow: 0, cover: 0, mirror: 0, ringSaid: "" };
 const AUR_SKY = new THREE.Color(0xb9a8ff), AUR_GREEN = new THREE.Color(0x5dffa0);
 function auroraTick(t, unix, sunAlt, ll, underwater) {
   window.__dream.lookAurora = lookAtAurora;
-  if (state.realm || state.ride) { aur.now = null; aur.glow = 0; return null; }
+  if (state.realm || state.ride) { aur.now = null; aur.glow = 0; aur.mirror = 0; setAuroraMirror(null, 0, unix); return null; }
   // A shot already playing (say, arriving) finishes first; then the look, if it's still soon.
   if (aur.look && !director.shot) { if (t - aur.look < 30) lookAtAurora(); aur.look = 0; }
   if (t - aur.at > 2) {
@@ -485,13 +486,27 @@ function auroraTick(t, unix, sunAlt, ll, underwater) {
     const cover = world ? weatherHere(ll.lat, ll.lon, unix).cover : 0;
     aur.cover = cover;
     aur.glow = underwater ? 0 : auroraGlow(a, cover) * a.dark;
-    window.__dream.aurora = { ...a, cover, kind: auroraKind(a), glow: aur.glow };
+    // Water mirrors it (12-20): the sea, lakes and rivers reflect the same curtains, unless cloud hides them.
+    aur.mirror = underwater ? 0 : auroraMirror(a, sunAlt, cover);
+    window.__dream.aurora = { ...a, cover, kind: auroraKind(a), glow: aur.glow, mirror: aur.mirror };
     if (world && a.strength > 0.18 && cover < 0.6 && !underwater) {
       const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 4)}:${Math.round(ll.lon / 8)}`;
       if (key !== aur.said) { aur.said = key; logLine(auroraLine(auroraKind(a), a, Math.round(ll.lat * 7 + ll.lon * 3)), "sky"); aur.look = t; }
     }
   }
+  setAuroraMirror(aur.now, aur.mirror, unix);
   return aur.now;
+}
+/** From orbit (12-20): the first time on a day you see the oval as a ring from the globe, the log says what it is. */
+function auroraRingTick(unix) {
+  const r = globe.aurora();
+  window.__dream.auroraRing = r;
+  const n = r.north > 0.2, s = r.south > 0.2;
+  if (!n && !s) return;
+  const key = `${Math.floor(unix / 86400)}`;
+  if (key === aur.ringSaid) return;
+  aur.ringSaid = key;
+  logLine(ringLine(s && !n, r.kp, n && s), "sky");
 }
 /** Whether the lights are up where you are: dark, near enough, and not hidden by cloud. */
 const auroraShows = () => !!aur.now && aur.now.strength > 0.12 && aur.cover < 0.75;
@@ -3795,6 +3810,7 @@ function frame() {
     const fxg = -Math.sin(state.heading), fzg = -Math.cos(state.heading);
     globe.showLey(seesLey());
     globe.update(view.ll, { e: fxg, n: -fzg }, zoom, new Date(unixAt(t) * 1000), camera.aspect, t);
+    auroraRingTick(unixAt(t));
     renderer.render(globe.scene, globe.camera);
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye

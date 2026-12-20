@@ -2607,7 +2607,43 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        the real date (Kp 2.4, the oval 160 km south: "Curtains of green light hang over the southern sky"), and at
        Anchorage with the page's `Date` moved to 26 Dec 11:00 UTC (Kp 6.9: red tops, pink hems, clouds across it); no
        page errors. Shots in `docs/shots/2026-12-19-aurora/`.
-     - **Next, maybe:** seen from above in the globe view as a ring; water mirroring it.
+     - **Mirrored in water (built 12-20, overnight; `auroraMirror` in `aurora.js`, `auroraglsl.js`, hooks in `water.js`
+       and `inlandwater.js`):** the 12-19 "Next, maybe", on Jason's "SO COOL" / "keep going on this!". The sea, lakes and
+       rivers reflect the lights: each pixel of water follows its mirrored ray up into the same curtains the sky draws
+       (the curtain maths moved to one shared piece of GLSL, so the sky and its reflection are one oval with the same
+       folds at the same moment; the water uses a cheaper streak pattern than the sky's noise texture). A lake holds them
+       nearly whole, shivered by its ripples; the sea's waves break them into streaks. Water can't march the clouds as
+       the sky does, so the mirror dims with the cover overhead and is gone under an overcast (cover 0.3 to 0.8); it
+       fades in with the stars, and there's none while you're under water. `__dream.aurora.mirror` shows its strength.
+     - **Water is dark at night now (12-20; `NIGHT_WATER` in `water.js`). My call, not Jason's:** the sea and inland
+       water were drawn as bright by night as by day (their colours never read the hour), a lit cyan sheet under a black
+       sky beside land that was already dark, and the reflection washed out on it. They're now drawn at 0.3 of their day
+       colours on a dark night, easing in as the Sun goes from about 1° to 6° under the horizon; by day nothing changes.
+       One constant to put back (1.0) if the bright night water was wanted.
+     - **The ring from orbit (built 12-20, overnight; `fromMag`, `ovalRing`, `ringLine` in `aurora.js`, the ring in
+       `globe.js`):** on the globe (the soaring eye, or the high view) the oval is a ring of green light round each
+       magnetic pole, a little above the land. Each of its 96 parts is as bright as the lights would be for someone
+       standing under it there (`auroraAt` itself: the dark, the hour, how busy), so it burns on the night side,
+       brightest round local midnight, is nowhere in daylight, and widens toward the equator on a busy night; in
+       December the northern ring is nearly whole and the southern one is lost in the midnight sun. The first time on
+       a day you see it, the log says: "From up here the aurora is a ring of green light round the north magnetic pole,
+       burning where the Earth is turned to the night." `__dream.auroraRing` shows `{ kp, north, south }`.
+     - **Verified (12-20):** `npm test` (4 new in `test/aurora.test.js`: the mirror by dark and cover; magnetic
+       coordinates read back; the ring on the oval, lit only at night and brightest near midnight, the same for
+       everyone; the words). Headless, desktop and Pixel 7, on the real date: afloat on Great Slave Lake by Yellowknife
+       (`?seed=7&born=sea&lat=62.40&lon=-114.30&heading=170`, Kp 0.3, the oval overhead): green and rose streaks on
+       the lake, steady at 0.37; off Shetland with the page's `Date` at 20 Dec 23:00 UTC, an overcast sky and no
+       mirror, as it should be; from 10,000 km up over Yellowknife, the northern ring with Nyo's spark under it and
+       the line; Lake Geneva by day, unchanged. No page errors. Shots in `docs/shots/2026-12-20-aurora-mirror/`.
+       **Not seen in the browser (unverified):** the mirror on the open sea under a clear sky (the sea's shader
+       compiles and runs with it; no clear aurora night over a sea turned up tonight); the southern ring (in the
+       midnight sun until about March); frame rate on a real phone (the mirror costs seven curtain slices per water
+       pixel, only while the lights are up). Nothing stored or sent; no new data, records, lexicons or scopes.
+     - **Found on the way, not fixed:** a sea-born creature set down in Great Slave Lake can wake on the lake's bed,
+       where the terrain lies 23 m under the drawn surface ("8 M DEEP · 23 M DOWN"); it swims up. The same family as
+       Lake Victoria's terrain lying below its level (11-22).
+     - **Next, maybe:** the lights' colour on snow seen from afar; spider lightning; the salmon run only in rivers
+       that reach the sea.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { magLat, bearingTo, kpAt, ovalAt, auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, GEO_POLE, KP_SLOT, DARK_ALT } from "../web/js/aurora.js";
+import { magLat, bearingTo, kpAt, ovalAt, auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, fromMag, ovalRing, ringLine, GEO_POLE, KP_SLOT, DARK_ALT } from "../web/js/aurora.js";
 
 const at = (y, mo, d, h, m = 0) => Date.UTC(y, mo - 1, d, h, m) / 1000;
 
@@ -111,4 +111,68 @@ test("the light on the land: from a display overhead, not from a far glow, dimme
   assert.equal(auroraGlow(far), 0);
   assert.ok(auroraGlow(over, 1) < 0.2 * auroraGlow(over));
   assert.equal(auroraGlow(null), 0);
+});
+
+test("the mirror: water shows the lights only when the sky does, and cloud takes them away", () => {
+  const a = auroraAt(62.45, -114.37, at(2026, 12, 20, 8), -40); // Yellowknife, the small hours
+  assert.ok(a.seen > 0.1, `${a.seen}`);
+  const clear = auroraMirror(a, -40, 0);
+  assert.ok(Math.abs(clear - a.seen) < 1e-9); // a clear dark night: all of it
+  assert.equal(auroraMirror(a, 5, 0), 0); // by day, none
+  assert.equal(auroraMirror(a, -4, 0), 0); // nor before the stars are out
+  assert.ok(auroraMirror(a, -8, 0) > 0 && auroraMirror(a, -8, 0) < clear); // fading in with them at dusk
+  assert.ok(auroraMirror(a, -40, 0.55) < clear && auroraMirror(a, -40, 0.55) > 0); // broken cloud dims it
+  assert.equal(auroraMirror(a, -40, 0.9), 0); // overcast: nothing to mirror
+  assert.equal(auroraMirror(null, -40, 0), 0);
+  assert.equal(auroraMirror({ ...a, seen: 0 }, -40, 0), 0); // far from the oval
+});
+
+test("magnetic coordinates: a place made from them reads back the same magnetic latitude, all the way round", () => {
+  for (const ml of [-67, -30, 0, 45, 66, 89])
+    for (let lo = 0; lo < 360; lo += 37) {
+      const p = fromMag(ml, lo);
+      assert.ok(Math.abs(magLat(p.lat, p.lon) - ml) < 1e-6, `${ml} ${lo}`);
+      assert.ok(p.lat >= -90 && p.lat <= 90 && p.lon >= -180 && p.lon <= 180);
+    }
+  const top = fromMag(90, 0);
+  assert.ok(Math.abs(top.lat - GEO_POLE.lat) < 1e-6 && Math.abs(top.lon - GEO_POLE.lon) < 1e-6);
+});
+
+test("the ring from orbit: on the oval, round each pole, lit only on the night side and brightest near midnight", () => {
+  const t = at(2026, 12, 20, 8), sub = { lat: -23.4, lon: 60 }; // 08:00 UTC near the solstice: the Sun over the Indian Ocean
+  const kp = kpAt(t), { lo, hi } = ovalAt(kp);
+  for (const south of [false, true]) {
+    const ring = ovalRing(t, sub, south, 96), sgn = south ? -1 : 1;
+    assert.equal(ring.length, 96);
+    for (const p of ring) {
+      assert.ok(Math.abs(magLat(p.lo.lat, p.lo.lon) - sgn * lo) < 1e-6);
+      assert.ok(Math.abs(magLat(p.hi.lat, p.hi.lon) - sgn * hi) < 1e-6);
+      assert.ok(Math.abs(magLat(p.mid.lat, p.mid.lon) - sgn * (lo + hi) / 2) < 1e-6);
+      assert.ok(p.strength >= 0 && p.strength <= 1);
+      // What the ring shows is what you'd see standing there: nothing in daylight.
+      const v = (q) => [Math.cos(q.lat * Math.PI / 180) * Math.cos(q.lon * Math.PI / 180), Math.cos(q.lat * Math.PI / 180) * Math.sin(q.lon * Math.PI / 180), Math.sin(q.lat * Math.PI / 180)];
+      const a = v(p.mid), b = v(sub), sunAlt = Math.asin(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) * 180 / Math.PI;
+      if (sunAlt > DARK_ALT[0]) assert.equal(p.strength, 0, `sun ${sunAlt}`);
+      if (sunAlt < DARK_ALT[1]) assert.ok(Math.abs(p.strength - auroraAt(p.mid.lat, p.mid.lon, t, sunAlt).strength) < 1e-9 && p.strength > 0);
+    }
+  }
+  // In December the north ring is in the polar night nearly all the way round; the south's is in the midnight sun.
+  const lit = (r) => r.filter((p) => p.strength > 0).length;
+  const north = ovalRing(t, sub, false), south = ovalRing(t, sub, true);
+  assert.ok(lit(north) > 70, `${lit(north)}`);
+  assert.ok(lit(south) < 30, `${lit(south)}`);
+  // Brightest on the side turned away from the Sun (near lon -120 at this hour), not the side toward it.
+  const best = north.reduce((m, p) => (p.strength > m.strength ? p : m));
+  const off = Math.abs(((best.mid.lon - (sub.lon + 180) + 540) % 360) - 180);
+  assert.ok(off < 60, `${best.mid.lon}`);
+  // The same for everyone.
+  assert.deepEqual(ovalRing(t, sub, false, 12), ovalRing(t, sub, false, 12));
+});
+
+test("the ring's words: which pole, both, and a wide one on a busy night", () => {
+  assert.match(ringLine(false, 2), /north magnetic pole/);
+  assert.match(ringLine(true, 2), /south magnetic pole/);
+  assert.match(ringLine(false, 2, true), /two rings/);
+  assert.doesNotMatch(ringLine(false, 2), /wide one/);
+  assert.match(ringLine(false, 6), /wide one tonight/);
 });

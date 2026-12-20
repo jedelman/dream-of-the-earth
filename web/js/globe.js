@@ -9,6 +9,7 @@ import { lonLatToTile, latLonToVec, vecToLatLon, R_EARTH } from "./geo.js";
 import { network, greatCircle } from "./ley.js";
 import { subsolarPoint } from "./sun.js";
 import { mulberry32 } from "./rng.js";
+import { ovalRing, kpAt } from "./aurora.js";
 
 const RELIEF = 25; // vertical exaggeration
 const Z = 2; // 4×4 tiles: the whole world at ~39 km a pixel
@@ -99,6 +100,54 @@ export function buildGlobe() {
     }),
   );
   scene.add(atmo);
+
+  // The aurora (12-20): the oval round each magnetic pole as a ring of green light on the night side, a little above
+  // the land. aurora.js says where it is and how bright each part (what someone standing under it there would see).
+  const RING_N = 96, RING_LIFT = R_EARTH * 1.03;
+  const ringPos = new Float32Array(2 * RING_N * 3 * 3), ringCol = new Float32Array(2 * RING_N * 3 * 3), ringIdx = [];
+  for (let h = 0; h < 2; h++)
+    for (let i = 0; i < RING_N; i++) {
+      const a = (h * RING_N + i) * 3, b = (h * RING_N + ((i + 1) % RING_N)) * 3;
+      ringIdx.push(a, b, a + 1, b, b + 1, a + 1, a + 1, b + 1, a + 2, b + 1, b + 2, a + 2);
+    }
+  const ringGeo = new THREE.BufferGeometry();
+  ringGeo.setAttribute("position", new THREE.BufferAttribute(ringPos, 3));
+  ringGeo.setAttribute("color", new THREE.BufferAttribute(ringCol, 3));
+  ringGeo.setIndex(ringIdx);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  ring.frustumCulled = false;
+  ring.renderOrder = 5;
+  scene.add(ring);
+  const ringState = { at: -Infinity, parts: [[], []], mids: [[], []], kp: 0, north: 0, south: 0 };
+  function updateRing(unix, sub, t) {
+    if (Math.abs(unix - ringState.at) > 20) { // the oval moves with the hours, not the frames
+      ringState.at = unix;
+      ringState.kp = kpAt(unix);
+      for (let h = 0; h < 2; h++) {
+        const parts = ovalRing(unix, sub, h === 1, RING_N);
+        ringState.parts[h] = parts;
+        ringState.mids[h] = parts.map((p) => new THREE.Vector3(...latLonToVec(p.mid.lat, p.mid.lon)));
+        parts.forEach((p, i) => [p.lo, p.mid, p.hi].forEach((q, r) => {
+          const v = latLonToVec(q.lat, q.lon);
+          ringPos.set([v[0] * RING_LIFT, v[1] * RING_LIFT, v[2] * RING_LIFT], ((h * RING_N + i) * 3 + r) * 3);
+        }));
+      }
+      ringGeo.attributes.position.needsUpdate = true;
+    }
+    const busy = ringState.kp / 9;
+    for (let h = 0; h < 2; h++) {
+      let seen = 0;
+      ringState.parts[h].forEach((p, i) => {
+        // Rays run round the ring, slowly; a brighter knot drifts along it.
+        const k = Math.min(1, p.strength * 1.7) * (0.78 + 0.22 * Math.sin(t * 1.1 + i * 0.9) * Math.sin(t * 0.37 - i * 0.23));
+        const o = (h * RING_N + i) * 9;
+        ringCol.set([0.04 * k, 0.36 * k, 0.14 * k, 0.1 * k, 0.9 * k, 0.38 * k, (0.18 + 0.7 * busy) * 0.5 * k, (0.5 - 0.3 * busy) * 0.5 * k, 0.3 * k], o);
+        if (p.strength > seen && facing(ringState.mids[h][i])) seen = p.strength;
+      });
+      ringState[h ? "south" : "north"] = seen;
+    }
+    ringGeo.attributes.color.needsUpdate = true;
+  }
 
   // You are here.
   const markerGeo = new THREE.BufferGeometry();
@@ -258,7 +307,8 @@ export function buildGlobe() {
     camera.lookAt(target);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    updateRing(date.getTime() / 1000, s, t);
   }
 
-  return { scene, camera, update, load, setMarks, setFlock, setShrines, pick, showLey: (on) => { leyOn = !!on; } };
+  return { scene, camera, update, load, setMarks, setFlock, setShrines, pick, /** The aurora's rings as seen now: { kp, north, south } (the brightest part of each on the side facing you, 0..1). */ aurora: () => ({ kp: ringState.kp, north: ringState.north, south: ringState.south }), showLey: (on) => { leyOn = !!on; } };
 }
