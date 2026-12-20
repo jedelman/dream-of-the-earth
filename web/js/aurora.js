@@ -145,3 +145,53 @@ export function auroraLine(kind, a, i = 0) {
   const pool = lines[kind] ?? lines.low;
   return pool[((i % pool.length) + pool.length) % pool.length];
 }
+
+// ---- Mirrored in water, and seen from orbit (12-20, overnight; Jason, 12-19: "keep going on this!") ----
+
+/**
+ * How strongly still water mirrors the lights (0..1). The sky shader hides the aurora behind each cloud it marches
+ * through; water can't march clouds, so the mirror dims with the cover overhead instead and is gone under an overcast.
+ * a: auroraAt's; sunAlt: the Sun's altitude (degrees), for the same fade-in the stars have; cover 0..1.
+ */
+export function auroraMirror(a, sunAlt, cover = 0) {
+  if (!a || !(a.seen > 0)) return 0;
+  const stars = Math.min(1, Math.max(0, (-sunAlt - 4) / 8)); // the sky shader's uStars
+  return a.seen * stars * (1 - smoothstep(0.3, 0.8, cover));
+}
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+const vecOf = (lat, lon) => [Math.cos(lat * DEG) * Math.cos(lon * DEG), Math.cos(lat * DEG) * Math.sin(lon * DEG), Math.sin(lat * DEG)];
+const POLE_V = vecOf(GEO_POLE.lat, GEO_POLE.lon);
+const MAG_E1 = unit(cross([0, 0, 1], POLE_V)), MAG_E2 = cross(POLE_V, MAG_E1);
+
+/** The place at a magnetic latitude and a magnetic longitude (degrees; the longitude's zero is arbitrary): { lat, lon }. */
+export function fromMag(mlat, mlon) {
+  const s = Math.sin(mlat * DEG), c = Math.cos(mlat * DEG), ca = Math.cos(mlon * DEG), sa = Math.sin(mlon * DEG);
+  const v = [0, 1, 2].map((k) => s * POLE_V[k] + c * (ca * MAG_E1[k] + sa * MAG_E2[k]));
+  return { lat: Math.asin(Math.max(-1, Math.min(1, v[2]))) / DEG, lon: Math.atan2(v[1], v[0]) / DEG };
+}
+
+/**
+ * The oval as a ring round one magnetic pole, for the globe: n places round it, each { lo, mid, hi (places on its
+ * equatorward edge, its middle and its poleward edge), strength (0..1) }. The strength at a place is what someone
+ * standing under the oval there would see (auroraAt's own: the dark, the hour, how busy), so the ring glows on the
+ * night side, brightest round local midnight, and is nowhere in daylight. sub: the subsolar point { lat, lon }.
+ */
+export function ovalRing(unix, sub, south = false, n = 96) {
+  const { lo, hi } = ovalAt(kpAt(unix)), sgn = south ? -1 : 1, sv = vecOf(sub.lat, sub.lon);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const ml = (i / n) * 360, mid = fromMag(sgn * (lo + hi) / 2, ml), mv = vecOf(mid.lat, mid.lon);
+    const sunAlt = Math.asin(Math.max(-1, Math.min(1, mv[0] * sv[0] + mv[1] * sv[1] + mv[2] * sv[2]))) / DEG;
+    out.push({ lo: fromMag(sgn * lo, ml), mid, hi: fromMag(sgn * hi, ml), strength: auroraAt(mid.lat, mid.lon, unix, sunAlt).strength });
+  }
+  return out;
+}
+
+/** The log's line the first time you see the ring from orbit on a night. kp: how busy; both: both rings in view. */
+export function ringLine(south, kp, both = false) {
+  const busy = kp >= 5 ? " It's a wide one tonight: the Sun is busy." : "";
+  if (both) return `From up here the aurora is two rings of green light, one round each magnetic pole, burning on the night side of the Earth.${busy}`;
+  return `From up here the aurora is a ring of green light round the ${south ? "south" : "north"} magnetic pole, burning where the Earth is turned to the night.${busy}`;
+}

@@ -4,6 +4,8 @@
 // each is turned to flow the way its ground falls, and pale streaks drift down it.
 import * as THREE from "three";
 import { CURVE_GLSL, curveUniform } from "./curvature.js";
+import { AURORA_MIRROR_GLSL, auroraUniforms } from "./auroraglsl.js";
+import { NIGHT_WATER_GLSL } from "./water.js";
 import { lakeTideShare } from "./tides.js";
 import { LAKE_BREEZE_KM2 } from "./weather.js";
 import { NEAR_M, FAR_M, BIG_RANK, waterTilesNear, parseWaterTile, riverWidth, flowSign, flowSpeed, bearingOf, densify, ribbon, lakeLevel, lakePolygons, subdivide, distToLine, inRing, signedArea } from "./inland.js";
@@ -61,6 +63,8 @@ const fragmentShader = /* glsl */ `
   varying vec3 vWorld;
   varying vec2 vUv;
   varying vec2 vFlow;
+  ${AURORA_MIRROR_GLSL}
+  ${NIGHT_WATER_GLSL}
   void main() {
     #include <logdepthbuf_fragment>
     vec2 p = vWorld.xz;
@@ -87,8 +91,11 @@ const fragmentShader = /* glsl */ `
       float inLane = step(0.4, fract(across)) * step(fract(across), 0.6) * step(abs(vUv.y - 0.5), 0.36);
       col = mix(col, min(col * 1.25 + 0.06, vec3(1.0)), step(0.9, ph) * inLane * (1.0 - far));
     }
+    col = nightWater(col, uDay);
     vec3 r = reflect(-uSunDir, n);
     col += uSunColor * step(0.4, pow(clamp(dot(r, v), 0.0, 1.0), 90.0)) * uDay * (1.0 - far);
+    // The aurora, mirrored (12-20): a lake holds the curtains nearly whole; the ripples only shiver them.
+    col += auroraMirror(n, v, fres);
     gl_FragColor = vec4(col, 1.0);
     #include <fog_fragment>
   }`;
@@ -102,6 +109,7 @@ const uniforms = THREE.UniformsUtils.merge([
   },
 ]);
 uniforms.uCurve = curveUniform; // shared, not cloned
+uniforms.uAur = auroraUniforms.uAur; uniforms.uAurK = auroraUniforms.uAurK;
 const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, fog: true, side: THREE.DoubleSide });
 
 /** Each frame, with the sea's: t seconds, sunDir a local unit vector, day 0..1, sky the horizon colour. */
