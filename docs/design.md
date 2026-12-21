@@ -2522,6 +2522,37 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Not true to life:** flash rates are a guess (real tropical storms range from a few flashes a minute to many),
        there are no cloud-to-cloud spider strokes, and the ground lights the same colour for every flash. Nothing stored
        or sent; no new data, records, lexicons or scopes.
+   - **Spider lightning (built 12-21, overnight):** the lightning's own "Not true to life" above ("there are no
+     cloud-to-cloud spider strokes"), and on the aurora's "Next, maybe", after Jason's "SO COOL" / "keep going on this!"
+     for the night sky.
+     - **What it does:** in the strongest storms (strength from 0.7, `CRAWL_STORM`), about 40% of the flashes that stay in
+       the cloud (`CRAWL_ODDS`) crawl out sideways along its underside instead: a main channel that wanders but keeps its
+       heading, 7 to 24 km long (most of them short), with four to eight legs branching off it and some legs forking
+       again. It spreads out from its flash over 0.35 s (`CRAWL_GROW`), then flickers with the flash's own strokes and is
+       gone with it, never touching the ground. It hugs the cloud base (within about 130 m of 120 m above it), drawn out
+       to 30 km like the bolts, thinner toward its tips, through rain and cloud but hidden by a hill between; a near one lights the land as a
+       close flash does. The first crawler in a stretch of country each night (the same ~220 km, half-day key as the
+       thunder's line; only after dark, since by day it's faint against sunlit cloud) is named in the log: "Spider
+       lightning about 25 km off: it ran 9 km north-west along the underside of the storm, legs branching off it, and
+       never touched the ground."
+     - **Computed, shared, nothing stored:** which flashes crawl, which way and how far all come from the flash's own hash
+       (`crawls`, `crawlerPath` in `lightning.js`), so everyone under the storm sees the same crawler at the same moment.
+       `boltfx.js` draws it (segments ordered by when the spread reaches them, so a draw range grows it).
+       `__dream.lightning` now also reports `crawlers` (how many drawn) and `crawling` (the last: distance, reach,
+       heading, segments), and each flash in `list` says whether it `crawl`s.
+     - **Tested** in `test/lightning.test.js`: only in-cloud flashes in strong storms crawl, ~40% of them; the path hugs
+       the base, every segment starts where an earlier one ends (so it grows out from the flash), the reach is in range,
+       it's the same for the same seed; headings and compass words; the spread over time; the log's words.
+     - **Seen (headless, desktop and Pixel 7, film mode, no page errors):** over Lake Victoria with the page's `Date` at
+       21 Dec 00:10 UTC (03:10 local; `?seed=7&born=land&lat=-0.63&lon=32.69&alt=300`), a crawler 7.7 km off spreading
+       along the base of the storm from its lit cloud, and the log's line for one 25 km off. The first try drew nothing:
+       depth-tested against the sky and rain, the crawler was hidden, so it now does what a bolt does (shines through
+       unless the land stands between). `__dream.lookAt(bearing, elevation, seconds)` (new, for checks) aims the
+       camera. `docs/shots/2026-12-21-spider-lightning/`. Frame rate on a real phone **unverified** (a crawler is ~80
+       quads, for 0.7 s).
+     - **Not true to life:** the sky shader doesn't know about crawlers, so the cloud lights up only round the flash
+       itself, not along the crawler's length; real crawlers favour the trailing rain of big storm systems, here they
+       come from any strong storm; the odds and lengths are a guess.
    - **Valley fog at dawn (built 12-17, overnight):** from the valley winds' own "Not true to life" ("there's no valley
      fog at dawn") and the 12-16 log's "Next" ("valley fog at dawn").
      - **What it does:** on a clear, still night the ground loses its heat to the sky, the air touching it cools, and being
@@ -2642,7 +2673,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Found on the way, not fixed:** a sea-born creature set down in Great Slave Lake can wake on the lake's bed,
        where the terrain lies 23 m under the drawn surface ("8 M DEEP · 23 M DOWN"); it swims up. The same family as
        Lake Victoria's terrain lying below its level (11-22).
-     - **Next, maybe:** the lights' colour on snow seen from afar; spider lightning; the salmon run only in rivers
+     - **Next, maybe:** the lights' colour on snow seen from afar; spider lightning (built 12-21); the salmon run only in rivers
        that reach the sea.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
