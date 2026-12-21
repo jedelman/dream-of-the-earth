@@ -17,6 +17,10 @@ export const FLASH_LEN = 0.7; // seconds a flash (its flickers) lasts
 export const GROUND_ODDS = 0.35; // the share of flashes that strike the ground (the rest stay in the cloud)
 export const SOUND_KM_S = 0.343; // the speed of sound, km a second
 export const THUNDER_KM = 20; // thunder is heard out to about here
+export const CRAWL_STORM = 0.7; // storm strength from which a flash in the cloud may run out along its base as a crawler
+export const CRAWL_ODDS = 0.4; // the share of those in-cloud flashes that crawl
+export const CRAWL_KM = [7, 24]; // how far a crawler runs, km
+export const CRAWL_GROW = 0.35; // seconds it takes to branch out to its full length
 export const CELL_OFF = 65536; // added to cell indices before hashing, so the shader never converts a negative int to uint
 
 import { windKm, KM_PER_DEG } from "./weather.js";
@@ -82,8 +86,9 @@ export function flashesNear(qx, qz, km, unix, storm) {
     if (!f) continue;
     const fx = (ix + f.px) * BOLT_CELL_KM, fz = (iz + f.pz) * BOLT_CELL_KM;
     if (Math.hypot(fx - qx, fz - qz) > km) continue;
-    if (f.u >= FLASH_ODDS * flashRate(storm(fx, fz))) continue;
-    out.push({ ix, iz, qx: fx, qz: fz, start: slotStart + f.at, ground: f.ground, seed: f.seed, u: f.u });
+    const s = storm(fx, fz);
+    if (f.u >= FLASH_ODDS * flashRate(s)) continue;
+    out.push({ ix, iz, qx: fx, qz: fz, start: slotStart + f.at, ground: f.ground, seed: f.seed, u: f.u, crawl: crawls(f, s) });
   }
   return out;
 }
@@ -141,3 +146,73 @@ export function placeOfAir(qx, qz, unix, lon0) {
   return { lat, lon };
 }
 
+
+// Spider lightning (12-21, overnight; the 12-16 lightning's own "Not true to life": "there are no cloud-to-cloud spider
+// strokes"). In a strong storm some of the flashes that stay in the cloud run out sideways along its underside instead:
+// a crawler, branching like a spider's legs across many kilometres of sky in a fraction of a second. Which flashes crawl,
+// which way and how far all come from the flash's own hash, so everyone under the storm sees the same one.
+
+/** Whether a flash (from flashIn) in a storm this strong is a crawler. Never a ground strike. */
+export function crawls(f, storm) {
+  if (!f || f.ground || storm < CRAWL_STORM) return false;
+  return ((f.seed >>> 24) & 0xff) / 256 < CRAWL_ODDS;
+}
+
+/**
+ * A crawler's path along the cloud base at height y (metres), from where its flash starts: a long main channel that
+ * wanders but keeps its heading, and legs branching off it, some forking again. Each segment carries `t`, how far along
+ * the spread it is (0..1), so it can be drawn growing outward. Points are [dx, y, dz] in metres from the flash.
+ * Returns { segs: [{ a: [x, y, z], b: [x, y, z], t }], km (its straight-line reach), heading (radians: 0 east, π/2 north) }.
+ */
+export function crawlerPath(seed, y) {
+  let s = (seed ^ 0x9e3779b9) >>> 0;
+  const r = () => { s = hash3(s, 0x7a3d, 0x1f4b); return s / 4294967296; };
+  const len = CRAWL_KM[0] + (CRAWL_KM[1] - CRAWL_KM[0]) * r() * r(); // most are short; now and then a long one
+  const heading = r() * Math.PI * 2, steps = 22, step = (len * 1000) / steps, segs = [];
+  // One channel: n steps of length len from p, heading h, wandering by `wiggle` radians a step, starting at spread t0
+  // and reaching t1. Returns its points.
+  const channel = (p, h, n, len, wiggle, t0, t1) => {
+    const pts = [p];
+    let [x, yy, z] = p;
+    for (let i = 1; i <= n; i++) {
+      h += (r() - 0.5) * wiggle;
+      x += Math.cos(h) * len; z -= Math.sin(h) * len; // the local frame: x east, z south
+      yy = y + (r() - 0.5) * 260; // it hugs the base, a little above and below
+      const q = [x, yy, z];
+      segs.push({ a: pts[pts.length - 1], b: q, t: t0 + ((t1 - t0) * i) / n });
+      pts.push(q);
+    }
+    return pts;
+  };
+  const main = channel([0, y, 0], heading, steps, step, 0.45, 0, 1);
+  // Legs: off the main channel at an angle, shorter, and some fork again.
+  const legs = 4 + Math.floor(r() * 5);
+  for (let l = 0; l < legs; l++) {
+    const at = 1 + Math.floor(r() * (steps - 3)), side = r() < 0.5 ? -1 : 1;
+    const h = heading + side * (0.5 + r() * 0.8), n = 3 + Math.floor(r() * 6), t0 = at / steps, t1 = Math.min(1, t0 + (n / steps) * 0.9);
+    const leg = channel(main[at], h, n, step * (0.6 + r() * 0.4), 0.9, t0, t1);
+    if (r() < 0.5 && leg.length > 3) {
+      const k = 1 + Math.floor(r() * (leg.length - 2)), tk = t0 + ((t1 - t0) * k) / n; // when the spread reaches leg[k]
+      channel(leg[k], h - side * (0.6 + r() * 0.6), 2 + Math.floor(r() * 3), step * 0.6, 1, tk, Math.min(1, tk + 0.15));
+    }
+  }
+  const end = main[main.length - 1]; // where it ended up, after its wandering
+  return { segs, km: Math.hypot(end[0], end[2]) / 1000, heading: Math.atan2(-end[2], end[0]) };
+}
+
+/** How much of a crawler has spread dt seconds after its flash starts, 0..1. */
+export const crawlSpread = (dt) => (dt <= 0 ? 0 : Math.min(1, dt / CRAWL_GROW));
+
+const COMPASS = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"];
+/** The compass word for a heading (radians, 0 = east, counter-clockwise toward north). */
+export const compassWord = (h) => COMPASS[((Math.round(h / (Math.PI / 4)) % 8) + 8) % 8];
+
+/** The log's words for a crawler seen km away, running `len` km toward a heading (i picks a wording). */
+export function crawlerLine(km, len, heading, i = 0) {
+  const where = km < 3 ? "overhead" : `about ${Math.round(km)} km off`, run = Math.round(len), way = compassWord(heading);
+  const lines = [
+    `Spider lightning ${where}: it ran ${run} km ${way} along the underside of the storm, legs branching off it, and never touched the ground.`,
+    `A crawler, ${where}: lightning raced ${run} km ${way} across the cloud base, branching as it went.`,
+  ];
+  return lines[((i % lines.length) + lines.length) % lines.length];
+}

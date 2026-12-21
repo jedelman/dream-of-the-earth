@@ -1,10 +1,10 @@
 // Lightning you can see and hear (12-16; the computing is lightning.js): the bolts that strike the ground near you, a
 // flicker of light on the land when a flash is close, and the thunder, late by the distance. The flashes inside the
-// clouds are the sky shader's.
+// clouds are the sky shader's; since 12-21 some of them crawl out along the cloud base (spider lightning), drawn here.
 import * as THREE from "three";
 import { curved, TWO_R } from "./curvature.js";
 import { TRANSPARENT_LAYER } from "./skyshader.js";
-import { flashesNear, flashGlow, boltPath, thunderDelay, slotOf, placeOfAir, FLASH_LEN, THUNDER_KM } from "./lightning.js";
+import { flashesNear, flashGlow, boltPath, crawlerPath, crawlSpread, thunderDelay, slotOf, placeOfAir, FLASH_LEN, THUNDER_KM } from "./lightning.js";
 import { airKm } from "./weather.js";
 
 export const BOLT_KM = 30; // bolts are drawn out to here
@@ -23,7 +23,7 @@ export function makeBolts(scene) {
   let slot = -1, flashes = [];
   const shown = new Map(); // flash key → { mesh, flash }
   const heardOf = new Set();
-  const state = { flashes: 0, bolts: 0, light: 0, nearest: null, list: [], unix: 0 };
+  const state = { flashes: 0, bolts: 0, crawlers: 0, light: 0, nearest: null, list: [], unix: 0, crawling: null };
 
   // A ribbon along each line, turned to face the eye, w metres wide (wider far off so it stays a line on screen).
   function ribbon(lines, w, cam) {
@@ -44,9 +44,54 @@ export function makeBolts(scene) {
     return g;
   }
 
+  // A crawler's segments as camera-facing quads, in the order the spread reaches them (so a draw range grows it), each
+  // as wide as its distance needs to stay a line on screen. Returns { geometry, ts (each quad's spread) }.
+  function ribbonSegs(segs, cam, scale, at) {
+    const pos = [], idx = [], ts = [];
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), v = new THREE.Vector3(), s = new THREE.Vector3();
+    for (const g of [...segs].sort((x, y) => x.t - y.t)) {
+      a.set(...at(g.a)); b.set(...at(g.b));
+      d.subVectors(b, a);
+      v.subVectors(a, cam);
+      const w = Math.max(10, v.length() * 0.004) * scale * (1 - 0.5 * g.t); // thinning toward its tips
+      s.crossVectors(d, v).normalize().multiplyScalar(w / 2);
+      const k = pos.length / 3;
+      pos.push(a.x - s.x, a.y - s.y, a.z - s.z, a.x + s.x, a.y + s.y, a.z + s.z, b.x - s.x, b.y - s.y, b.z - s.z, b.x + s.x, b.y + s.y, b.z + s.z);
+      idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      ts.push(g.t);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geometry.setIndex(idx);
+    return { geometry, ts };
+  }
+
+  // A crawler: along the cloud base over its flash, spreading out.
+  function showCrawler(f, o, p, w, ground) {
+    const cam = o.camera.position;
+    const y = Math.max(ground + 500, w.base + 120);
+    const path = crawlerPath(f.seed, y);
+    const at = (q) => [p.x + q[0], q[1], p.z + q[2]];
+    const c = ribbonSegs(path.segs, cam, 1, at), h = ribbonSegs(path.segs, cam, 6, at);
+    const m = new THREE.Group();
+    const cm = new THREE.Mesh(c.geometry, core.clone()), hm = new THREE.Mesh(h.geometry, halo.clone());
+    // Like a bolt, it shines through the rain and cloud between, but a hill standing between you and its flash hides it.
+    let open = true;
+    for (let k = 1; k < 24 && open; k++) {
+      const u = k / 24, x = cam.x + (p.x - cam.x) * u, z = cam.z + (p.z - cam.z) * u;
+      if (o.groundAt(x, z) > cam.y + (y - cam.y) * u) open = false;
+    }
+    for (const x of [cm, hm]) { x.frustumCulled = false; x.layers.set(TRANSPARENT_LAYER); x.material.depthTest = !open; x.geometry.setDrawRange(0, 0); m.add(x); }
+    m.layers.set(TRANSPARENT_LAYER);
+    m.userData = { ts: c.ts, path, near: Math.min(...path.segs.map((g) => Math.hypot(p.x + g.b[0] - cam.x, g.b[1] - cam.y, p.z + g.b[2] - cam.z))) / 1000 };
+    group.add(m);
+    return m;
+  }
+
   function show(f, o) {
     const pl = placeOfAir(f.qx, f.qz, o.unix, o.ll.lon), p = o.frame.toLocal(pl.lat, pl.lon);
     const w = o.weather(pl.lat, pl.lon), ground = o.groundAt(p.x, p.z);
+    if (f.crawl) return showCrawler(f, o, p, w, ground);
     const cam = o.camera.position, dist = Math.hypot(p.x - cam.x, p.z - cam.z);
     // Past the horizon the Earth's curve hides the foot of a bolt, so it ends where it goes out of sight (drawn through
     // the rain, nothing else would hide it).
@@ -92,7 +137,7 @@ export function makeBolts(scene) {
           .map((f) => ({ ...f, km: Math.hypot(f.qx - qx, f.qz - qz), key: `${f.ix}:${f.iz}:${slot}` }));
         state.flashes = flashes.length;
         state.nearest = flashes.length ? Math.min(...flashes.map((f) => f.km)) : null;
-        state.list = flashes.map((f) => ({ km: Math.round(f.km * 10) / 10, east: f.qx - qx, north: f.qz - qz, ground: f.ground, start: f.start }));
+        state.list = flashes.map((f) => ({ km: Math.round(f.km * 10) / 10, east: f.qx - qx, north: f.qz - qz, ground: f.ground, crawl: f.crawl, start: f.start }));
       }
       let light = 0;
       for (const f of flashes) {
@@ -102,6 +147,25 @@ export function makeBolts(scene) {
           if (f.km <= THUNDER_KM) { o.thunder(f.km, thunderDelay(f.km)); o.heard?.(f.km, thunderDelay(f.km)); }
         }
         light = Math.max(light, g * Math.max(0, 1 - f.km / 12) ** 2);
+        if (f.crawl && o.unix >= f.start && o.unix - f.start <= FLASH_LEN) {
+          if (!shown.has(f.key)) {
+            const mesh = show(f, o);
+            shown.set(f.key, { mesh, flash: f });
+            state.crawlers++;
+            const pth = mesh.userData.path;
+            state.crawling = { km: Math.round(f.km * 10) / 10, run: Math.round(pth.km * 10) / 10, heading: pth.heading, near: Math.round(mesh.userData.near * 10) / 10, legs: pth.segs.length };
+            o.crawled?.(f.km, pth);
+          }
+          const s = shown.get(f.key), ts = s.mesh.userData.ts, spread = crawlSpread(o.unix - f.start);
+          let n = 0;
+          while (n < ts.length && ts[n] <= spread + 1e-6) n++;
+          // It lights up as it runs out, then flickers with its flash's strokes, never quite dark until it's over.
+          const gc = Math.max(g, 0.35 * (1 - (o.unix - f.start) / FLASH_LEN));
+          for (const x of s.mesh.children) x.geometry.setDrawRange(0, n * 6);
+          s.mesh.children[0].material.opacity = Math.min(1, gc * 1.3);
+          s.mesh.children[1].material.opacity = 0.4 * gc;
+          light = Math.max(light, gc * 0.8 * Math.max(0, 1 - s.mesh.userData.near / 10) ** 2);
+        }
         if (f.ground && g > 0.02) {
           if (!shown.has(f.key)) { shown.set(f.key, { mesh: show(f, o), flash: f }); state.bolts++; }
           const s = shown.get(f.key);

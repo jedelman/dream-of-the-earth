@@ -76,3 +76,71 @@ test("thunder is late by the distance, and the log counts it", () => {
   assert.match(lightningLine(3.4, 0), /10 seconds/);
   assert.match(lightningLine(0.3, 1), /one second.*right overhead/);
 });
+
+import { crawls, crawlerPath, crawlSpread, compassWord, crawlerLine, CRAWL_STORM, CRAWL_ODDS, CRAWL_KM, CRAWL_GROW } from "../web/js/lightning.js";
+
+test("spider lightning: only in-cloud flashes in strong storms crawl, about CRAWL_ODDS of them", () => {
+  let cloud = 0, crawl = 0;
+  for (let s = 0; s < 1500; s++) for (let i = 0; i < 20; i++) {
+    const f = flashIn(i - 10, -7, s);
+    if (!f) continue;
+    if (f.ground) { assert.equal(crawls(f, 1), false); continue; }
+    assert.equal(crawls(f, CRAWL_STORM - 0.01), false);
+    cloud++;
+    if (crawls(f, 1)) crawl++;
+  }
+  assert.ok(Math.abs(crawl / cloud - CRAWL_ODDS) < 0.04, `share ${crawl / cloud}`);
+  assert.equal(crawls(null, 1), false);
+  // flashesNear marks them, and a weaker storm that still flashes has none.
+  const t = 1_800_000_000;
+  let some = 0;
+  for (let k = 0; k < 40; k++) {
+    for (const f of flashesNear(0, 0, 30, t + k * FLASH_SLOT, () => 1)) { if (f.crawl) { some++; assert.equal(f.ground, false); } }
+    for (const f of flashesNear(0, 0, 30, t + k * FLASH_SLOT, () => 0.65)) assert.equal(f.crawl, false);
+  }
+  assert.ok(some > 0);
+});
+
+test("a crawler's path hugs the cloud base, branches, spreads outward and is the same for everyone", () => {
+  for (const seed of [1, 99, 123456, 0xdeadbeef, 4000000000]) {
+    const y = 1500, p = crawlerPath(seed, y), q = crawlerPath(seed, y);
+    assert.deepEqual(p, q);
+    assert.ok(p.segs.length >= 22 + 4 * 3, `segments ${p.segs.length}`); // the main channel plus at least four legs
+    const ends = new Set(["0,1500,0"]);
+    for (const g of [...p.segs].sort((a, b) => a.t - b.t)) {
+      assert.ok(g.t > 0 && g.t <= 1);
+      assert.ok(Math.abs(g.a[1] - y) <= 130 && Math.abs(g.b[1] - y) <= 130);
+      // every segment starts where an earlier one (or the flash) is
+      assert.ok(ends.has(g.a.join(",")), "connected");
+      ends.add(g.b.join(","));
+    }
+    assert.ok(p.km > CRAWL_KM[0] * 0.4 && p.km <= CRAWL_KM[1], `reach ${p.km}`);
+    assert.ok(p.heading >= -Math.PI && p.heading <= Math.PI);
+  }
+  // seeds differ, paths differ
+  assert.notDeepEqual(crawlerPath(1, 1500).segs[3], crawlerPath(2, 1500).segs[3]);
+});
+
+test("the crawler's heading is the way its far end lies (x east, z south)", () => {
+  for (const seed of [5, 6, 7, 8]) {
+    const p = crawlerPath(seed, 1000), main = p.segs.filter((g) => g.t > 0).sort((a, b) => a.t - b.t);
+    const far = p.segs.reduce((m, g) => (Math.hypot(g.b[0], g.b[2]) > Math.hypot(m[0], m[2]) ? g.b : m), [0, 0, 0]);
+    assert.ok(main.length > 0 && Math.hypot(far[0], far[2]) / 1000 >= p.km - 1e-9);
+  }
+  assert.equal(compassWord(0), "east");
+  assert.equal(compassWord(Math.PI / 2), "north");
+  assert.equal(compassWord(Math.PI), "west");
+  assert.equal(compassWord(-Math.PI), "west");
+  assert.equal(compassWord(-Math.PI / 2), "south");
+  assert.equal(compassWord((3 * Math.PI) / 4), "north-west");
+});
+
+test("a crawler spreads over CRAWL_GROW seconds; the log's words", () => {
+  assert.equal(crawlSpread(-1), 0);
+  assert.equal(crawlSpread(0), 0);
+  assert.ok(crawlSpread(CRAWL_GROW / 2) > 0.49 && crawlSpread(CRAWL_GROW / 2) < 0.51);
+  assert.equal(crawlSpread(CRAWL_GROW * 2), 1);
+  assert.match(crawlerLine(1.2, 13.6, 0, 0), /^Spider lightning overhead: it ran 14 km east along the underside of the storm/);
+  assert.match(crawlerLine(9.4, 8, Math.PI / 2, 1), /^A crawler, about 9 km off: lightning raced 8 km north across the cloud base/);
+  assert.equal(crawlerLine(5, 5, 0, -1), crawlerLine(5, 5, 0, 1));
+});

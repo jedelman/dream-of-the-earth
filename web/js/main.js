@@ -7,7 +7,7 @@ import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
 import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, ringLine } from "./aurora.js";
 import { setAuroraMirror } from "./auroraglsl.js";
-import { lightningLine } from "./lightning.js";
+import { lightningLine, crawlerLine } from "./lightning.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
 import { sunPosition, sunDirection } from "./sun.js";
@@ -476,6 +476,7 @@ const aur = { at: -Infinity, now: null, said: "", look: 0, glow: 0, cover: 0, mi
 const AUR_SKY = new THREE.Color(0xb9a8ff), AUR_GREEN = new THREE.Color(0x5dffa0);
 function auroraTick(t, unix, sunAlt, ll, underwater) {
   window.__dream.lookAurora = lookAtAurora;
+  window.__dream.lookAt = lookToward;
   if (state.realm || state.ride) { aur.now = null; aur.glow = 0; aur.mirror = 0; setAuroraMirror(null, 0, unix); return null; }
   // A shot already playing (say, arriving) finishes first; then the look, if it's still soon.
   if (aur.look && !director.shot) { if (t - aur.look < 30) lookAtAurora(); aur.look = 0; }
@@ -511,6 +512,12 @@ function auroraRingTick(unix) {
 /** Whether the lights are up where you are: dark, near enough, and not hidden by cloud. */
 const auroraShows = () => !!aur.now && aur.now.strength > 0.12 && aur.cover < 0.75;
 /** The camera looks up past you toward the lights for a few seconds, the way it looks up at a sky being. */
+// For checks: the same look-up shot toward any bearing (degrees from north) and elevation (degrees), for `dur` seconds.
+function lookToward(bearingDeg, elevationDeg, dur = 7) {
+  const b = (bearingDeg * Math.PI) / 180;
+  const at = state.pos.clone().add(new THREE.Vector3(Math.sin(b) * 100, 100 * Math.tan((elevationDeg * Math.PI) / 180), -Math.cos(b) * 100));
+  director.play("look", simT, beingShot(state.pos.clone(), at), { dur, blendIn: 0.3, blendOut: 0.5 });
+}
 function lookAtAurora() {
   if (!aur.now) return false;
   const { bearing, elevation } = auroraLook(aur.now), b = (bearing * Math.PI) / 180;
@@ -3060,7 +3067,7 @@ const pigeonFx = buildPigeonFx(scene);
 // Lightning (12-16): bolts near you, the land lit by a close flash, the thunder late by the distance, and once a night (or
 // an afternoon) in each stretch of country the log counts the seconds between. The flashes in the clouds are the sky's.
 const bolts = makeBolts(scene);
-let lightningSaid = "";
+let lightningSaid = "", crawlerSaid = "";
 function weatherHere(lat, lon, unix) {
   const at = (f) => (la, lo) => { const p = world.frame.toLocal(la, lo); return f(p.x, p.z); };
   return weatherAt(lat, lon, unix, at((x, z) => skyPass.reliefAt(x, z)?.broad ?? 0), at(skyPass.coastAt), at((x, z) => skyPass.reliefAt(x, z)?.height ?? 0), at(skyPass.shoreAt));
@@ -3082,6 +3089,15 @@ function lightningTick(unix) {
       if (key === lightningSaid) return;
       lightningSaid = key;
       setTimeout(() => logLine(lightningLine(km, Math.round(ll.lat * 7 + ll.lon * 3)), "sky"), delay * 1000);
+    },
+    // Spider lightning (12-21): the first crawler you could see in a stretch of country each night, named in the log.
+    // By day it's faint against sunlit cloud, so the log waits for the dark.
+    crawled(km, path) {
+      if (!sunState || sunState.altitude > -4) return;
+      const key = `${Math.floor((unix + (ll.lon / 15) * 3600) / 43200)}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+      if (key === crawlerSaid) return;
+      crawlerSaid = key;
+      logLine(crawlerLine(km, path.km, path.heading, Math.round(ll.lat * 5 + ll.lon * 11)), "sky");
     },
   });
   window.__dream.lightning = { ...bolts.state };
