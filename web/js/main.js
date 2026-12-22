@@ -5,6 +5,8 @@ import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, l
 import { makeBolts } from "./boltfx.js";
 import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
+import { moonOnWater, moonThrough, moonHidden, moonLine, moonWay } from "./moonlight.js";
+import { setMoonWater } from "./moonglsl.js";
 import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, ringLine } from "./aurora.js";
 import { setAuroraMirror } from "./auroraglsl.js";
 import { lightningLine, crawlerLine } from "./lightning.js";
@@ -468,6 +470,31 @@ function valleyFogTick(t, unix) {
   vfog.mist = k * k * (3 - 2 * k);
   window.__dream.valleyFog = { ...window.__dream.valleyFog, grow: vfog.grow, amount: vfog.amount, cover: vfog.cover, storm: vfog.storm, mist: vfog.mist, eyeTop: top };
   return vfog.mist;
+}
+// The Moon on the water (12-22): the real Moon lays a road of glitter on the sea, lakes and rivers, and lights them a
+// little; none behind cloud or a hill, or under water. Looked at every 2 s, and eased. Once a night the log says so.
+const moonlit = { at: -Infinity, road: 0, night: 0, want: { road: 0, night: 0 }, said: "" };
+function moonTick(t, dt, unix, sunAlt, ll, underwater) {
+  const dir = skyCache?.moon;
+  if (!world || !dir || state.realm || state.ride || underwater) { moonlit.at = -Infinity; moonlit.road = moonlit.night = 0; setMoonWater(null, 0, 0, t); return; }
+  if (t - moonlit.at > 2) {
+    const first = moonlit.at === -Infinity, p = state.pos, c = skyCache.clock;
+    moonlit.at = t;
+    const q = moonThrough(dir), through = world.frame.toLatLon(p.x + q.x, p.z + q.z);
+    const cover = weatherHere(through.lat, through.lon, unix).cover, hidden = dir.y > -0.02 ? moonHidden(world.terrain.heightAt, { x: p.x, y: p.y + 2, z: p.z }, dir) : 1;
+    moonlit.want = moonOnWater({ y: dir.y, lit: c.moonLit, sunAlt, cover, hidden });
+    if (first) Object.assign(moonlit, moonlit.want);
+    window.__dream.moonlight = { ...moonlit.want, y: dir.y, way: moonWay(dir), lit: c.moonLit, cover, hidden };
+    const w = waterHere();
+    if (w && w.water !== "river" && moonlit.want.road > 0.35 && dir.y > 0.03) {
+      const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+      if (key !== moonlit.said) { moonlit.said = key; logLine(moonLine({ lit: c.moonLit, waxing: c.waxing, dir, water: w.water === "sea" ? "the sea" : w.name || (w.reservoir ? "the reservoir" : "the lake"), who: myName }), "sky"); }
+    }
+  }
+  const k = Math.min(1, dt * 0.7);
+  moonlit.road += (moonlit.want.road - moonlit.road) * k;
+  moonlit.night += (moonlit.want.night - moonlit.night) * k;
+  setMoonWater(dir, moonlit.road, moonlit.night, t);
 }
 // The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
 // and how busy the night; the sky shader draws it behind the clouds). The first night you see it in a stretch of
@@ -1454,6 +1481,12 @@ function waterTop(x, z) {
   const l = !state.realm && world ? world.inland.lakeAt(x, z) : null;
   return l ? { top: lakeTop(l), lake: l } : { top: seaY(), lake: null };
 }
+/** The land's or the water's top at (x, z) in a world, whichever is higher: what to set something down on. A great
+ *  lake's terrain can lie well under its water (Great Slave Lake's, by 30 m), so the ground alone won't do (12-22). */
+function topOf(w, x, z) {
+  const l = w.inland.lakeAt(x, z);
+  return Math.max(0, w.terrain.heightAt(x, z), l ? lakeTop(l) : 0);
+}
 /** How far under a water's top you float (m): the step holds you there at the surface. */
 const FLOAT_M = 1.5;
 /** Swimming under a lake's surface: the camera follows you down, under the ground drawn there at the lake's level.
@@ -1768,7 +1801,7 @@ function leaveRide(arrived) {
   setStatus(arrived ? "a node · the dream regrows…" : "the dream regrows…");
   regrow(ll.lat, ll.lon, (w) => {
     // Off the highway: a flyer at its height; anything without wings set down near the ground, not left to glide a minute.
-    swapWorld(w, { lat: ll.lat, lon: ll.lon, y: wings() > 0 ? highwayAltitude(w.terrain.heightAt(0, 0)) : Math.max(0, w.terrain.heightAt(0, 0)) + 20 });
+    swapWorld(w, { lat: ll.lat, lon: ll.lon, y: wings() > 0 ? highwayAltitude(w.terrain.heightAt(0, 0)) : topOf(w, 0, 0) + 20 });
     state.ride = null; // still travelling until it lands: on the ground, or held in the node's ring
     state.heading = Math.atan2(-tg.e, tg.n);
     state.speed = 0;
@@ -1816,7 +1849,7 @@ function teleport(l) {
   logLine(l.say ?? `The dream carries you to ${l.name.split(" · ")[0]}.`, "note");
   regrow(l.lat, l.lon, (w) => {
     const p = w.frame.toLocal(l.lat, l.lon);
-    swapWorld(w, { lat: l.lat, lon: l.lon, y: Math.max(0, w.terrain.heightAt(p.x, p.z)) + (l.alt ?? 350) });
+    swapWorld(w, { lat: l.lat, lon: l.lon, y: topOf(w, p.x, p.z) + (l.alt ?? 350) });
     l.after?.(w);
     establishing();
     history.replaceState(null, "", `?${landmarkQuery(l, location.search)}`);
@@ -3504,8 +3537,8 @@ function updateHud() {
     const ll = world.frame.toLatLon(state.pos.x, state.pos.z), ground = world.terrain.heightAt(state.pos.x, state.pos.z);
     const k = koppenAt(ll.lat, ll.lon), biome = biomeFor(k, world.terrain.reliefAt(state.pos.x, state.pos.z), ll.lat, ground);
     const wt = waterTop(state.pos.x, state.pos.z), lakeName = wt.lake && state.mode === "water" ? (wt.lake.name || (wt.lake.reservoir ? "the reservoir" : "the lake")).toUpperCase() : null;
-    const where = state.realm ? REALMS[state.realm.kind].name.toUpperCase() : lakeName ? `${lakeName} · ${LAKE_DEPTH} M DEEP` : ground < 0 ? `THE SEA · ${Math.round(-ground)} M DEEP` : biome.toUpperCase();
-    const height = state.realm ? "DREAMING" : state.mode === "water" ? (state.pos.y < wt.top - 3 ? `${Math.round(wt.top - state.pos.y)} M DOWN` : "AFLOAT") : state.mode === "air" ? `${Math.round(state.pos.y - Math.max(0, ground))} M UP` : "ON THE GROUND";
+    const where = state.realm ? REALMS[state.realm.kind].name.toUpperCase() : lakeName ? `${lakeName} · ${Math.round(wt.lake.level - floorUnder(state.pos.x, state.pos.z))} M DEEP` : ground < 0 ? `THE SEA · ${Math.round(-ground)} M DEEP` : biome.toUpperCase();
+    const height = state.realm ? "DREAMING" : state.mode === "water" ? (state.pos.y < wt.top - 3 ? `${Math.round(wt.top - state.pos.y)} M DOWN` : "AFLOAT") : state.mode === "air" ? `${Math.round(state.pos.y - topOf(world, state.pos.x, state.pos.z))} M UP` : "ON THE GROUND";
     const quiet = placeQuiet(`${where}|${state.realm ? "dream" : state.mode}`);
     const cp = compassNow();
     lines.push(quiet ? "" : `${where} · ${height}${fold}`, sky, targetLine(), spellsLine(), cp ? `${arrow(cp.rel)} ${kmText(cp.d).toUpperCase()} · ${cp.t.kind === "spring" ? "THE SPRING" : `WAYMARK ${cp.t.i + 1} OF ${cp.q.ways.length}`}` : "", COARSE ? zoomNote() : zoomLine());
@@ -3746,6 +3779,7 @@ function frame() {
   sea.mesh.position.set(camera.position.x, state.realm ? 0 : tide.y, camera.position.z); // its waves are keyed to world position
   sea.update(t, dir, day, horizon);
   updateInland(t, dir, day, horizon, tide.y);
+  moonTick(t, dt, unixAt(t), sunState.altitude, view.ll, underwater);
   { const g = sunInfo.gold * (sunState.altitude > -4 ? 1 : 0); fogLight.setRGB(1, 0.97 - 0.2 * g, 0.95 - 0.3 * g).multiplyScalar(0.22 + 0.78 * day); }
   updateFogSheet(world?.fogSheet, { grow: vfog.grow, amount: state.realm || underwater ? 0 : vfog.amount, t, sunDir: dir, day, sunCol: fogLight, mist: vfog.mist });
   // The shared clock: the real one, or ?t= when it's fixed. Sky beings and
@@ -3994,7 +4028,8 @@ function boot(w) {
   }
   const ground = w.terrain.heightAt(state.pos.x, state.pos.z);
   // In the air over land (the opening shot cranes down onto you); afloat, born in the sea.
-  state.pos.y = !spawnFixed && born === "sea" && ground < 0 ? -1.5 : Math.max(0, ground) + (altParam !== null ? Math.max(5, Number(altParam)) : wings() > 0 ? 350 : 40);
+  const lake = w.inland.lakeAt(state.pos.x, state.pos.z), top = topOf(w, state.pos.x, state.pos.z);
+  state.pos.y = born === "sea" && altParam === null && (ground < 0 || lake) ? top - FLOAT_M : top + (altParam !== null ? Math.max(5, Number(altParam)) : wings() > 0 ? 350 : 40);
   establishing(); // the opening shot: a crane down onto you
   setStatus(w.terrain.failed ? `${w.terrain.failed} elevation tiles didn't load; that ground is drawn at sea level` : "");
   // ?ride=N starts on highway N, halfway along (a shortcut for trying the ride).

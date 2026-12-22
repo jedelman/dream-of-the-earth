@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { CURVE_GLSL, curveUniform } from "./curvature.js";
 import { AURORA_MIRROR_GLSL, auroraUniforms } from "./auroraglsl.js";
-import { NIGHT_WATER_GLSL } from "./water.js";
+import { MOON_WATER_GLSL, moonUniforms } from "./moonglsl.js";
+import { ROUGH } from "./moonlight.js";
 import { lakeTideShare } from "./tides.js";
 import { LAKE_BREEZE_KM2 } from "./weather.js";
 import { NEAR_M, FAR_M, BIG_RANK, waterTilesNear, parseWaterTile, riverWidth, flowSign, flowSpeed, bearingOf, densify, ribbon, lakeLevel, lakePolygons, subdivide, distToLine, inRing, signedArea } from "./inland.js";
@@ -64,7 +65,7 @@ const fragmentShader = /* glsl */ `
   varying vec2 vUv;
   varying vec2 vFlow;
   ${AURORA_MIRROR_GLSL}
-  ${NIGHT_WATER_GLSL}
+  ${MOON_WATER_GLSL}
   void main() {
     #include <logdepthbuf_fragment>
     vec2 p = vWorld.xz;
@@ -96,6 +97,8 @@ const fragmentShader = /* glsl */ `
     col += uSunColor * step(0.4, pow(clamp(dot(r, v), 0.0, 1.0), 90.0)) * uDay * (1.0 - far);
     // The aurora, mirrored (12-20): a lake holds the curtains nearly whole; the ripples only shiver them.
     col += auroraMirror(n, v, fres);
+    // The Moon's road (12-22).
+    col += moonGlade(p, v, ${ROUGH.lake.toFixed(3)}, length(p - cameraPosition.xz));
     gl_FragColor = vec4(col, 1.0);
     #include <fog_fragment>
   }`;
@@ -110,6 +113,7 @@ const uniforms = THREE.UniformsUtils.merge([
 ]);
 uniforms.uCurve = curveUniform; // shared, not cloned
 uniforms.uAur = auroraUniforms.uAur; uniforms.uAurK = auroraUniforms.uAurK;
+uniforms.uMoonDir = moonUniforms.uMoonDir; uniforms.uMoonK = moonUniforms.uMoonK;
 const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, fog: true, side: THREE.DoubleSide });
 
 /** Each frame, with the sea's: t seconds, sunDir a local unit vector, day 0..1, sky the horizon colour. */
