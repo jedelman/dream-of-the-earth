@@ -7,13 +7,8 @@
 import * as THREE from "three";
 import { CURVE_GLSL, curveUniform } from "./curvature.js";
 import { AURORA_MIRROR_GLSL, auroraUniforms } from "./auroraglsl.js";
-
-/** How bright water is drawn on a dark night, against its day colours (12-20: it was as bright by night as by day, a lit
- *  sheet under a dark sky, and the land beside it was already dark). Eases in as the Sun goes from 1° to 6° under. */
-export const NIGHT_WATER = 0.3;
-export const NIGHT_WATER_GLSL = /* glsl */ `
-  vec3 nightWater(vec3 col, float day) { return col * mix(${NIGHT_WATER.toFixed(2)}, 1.0, smoothstep(0.0, 0.3, day)); }
-`;
+import { MOON_WATER_GLSL, moonUniforms } from "./moonglsl.js";
+import { ROUGH } from "./moonlight.js";
 
 const WAVES = /* glsl */ `
   // xy: direction (unit), z: wavelength (m), w: amplitude (m). Speed follows from
@@ -82,7 +77,7 @@ const fragmentShader = /* glsl */ `
   varying vec3 vWorld;
   varying float vDist;
   ${AURORA_MIRROR_GLSL}
-  ${NIGHT_WATER_GLSL}
+  ${MOON_WATER_GLSL}
   void main() {
     #include <logdepthbuf_fragment>
     float footprint = length(fwidth(vWorld.xz));
@@ -113,6 +108,8 @@ const fragmentShader = /* glsl */ `
     col += uSunColor * step(0.35, glint) * uDay * 1.2;
     // The aurora, mirrored (12-20): the same curtains the sky draws, broken up by the waves.
     col += auroraMirror(n, v, fres);
+    // The Moon's road (12-22): glitter where the swell and its ripples lean to mirror it at you.
+    col += moonGlade(vWorld.xz, normalize(v + vec3(n.x, 0.0, n.z) * 0.5), ${ROUGH.sea.toFixed(3)}, vDist);
     gl_FragColor = vec4(col, uOpacity);
     #include <fog_fragment>
   }`;
@@ -159,6 +156,7 @@ export function buildSea() {
   ]);
   uniforms.uCurve = curveUniform; // shared, not cloned
   uniforms.uAur = auroraUniforms.uAur; uniforms.uAurK = auroraUniforms.uAurK;
+  uniforms.uMoonDir = moonUniforms.uMoonDir; uniforms.uMoonK = moonUniforms.uMoonK;
   const mat = new THREE.ShaderMaterial({
     uniforms, vertexShader, fragmentShader,
     fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,

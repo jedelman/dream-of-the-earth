@@ -2650,7 +2650,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        water were drawn as bright by night as by day (their colours never read the hour), a lit cyan sheet under a black
        sky beside land that was already dark, and the reflection washed out on it. They're now drawn at 0.3 of their day
        colours on a dark night, easing in as the Sun goes from about 1° to 6° under the horizon; by day nothing changes.
-       One constant to put back (1.0) if the bright night water was wanted.
+       One constant to put back (1.0) if the bright night water was wanted. (Darker since 12-22, and lit by the Moon: below.)
      - **The ring from orbit (built 12-20, overnight; `fromMag`, `ovalRing`, `ringLine` in `aurora.js`, the ring in
        `globe.js`):** on the globe (the soaring eye, or the high view) the oval is a ring of green light round each
        magnetic pole, a little above the land. Each of its 96 parts is as bright as the lights would be for someone
@@ -2673,8 +2673,36 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Found on the way, not fixed:** a sea-born creature set down in Great Slave Lake can wake on the lake's bed,
        where the terrain lies 23 m under the drawn surface ("8 M DEEP · 23 M DOWN"); it swims up. The same family as
        Lake Victoria's terrain lying below its level (11-22).
+     - **Fixed 12-22:** the night water was still a lit teal (0.3 is in linear light, which looks like 0.58), and the
+       lake-bed waking above. Both are under "The Moon on the water", below.
      - **Next, maybe:** the lights' colour on snow seen from afar; spider lightning (built 12-21); the salmon run only in rivers
        that reach the sea.
+   - **The Moon on the water (built 12-22, overnight; `moonlight.js`, `moonglsl.js`, `moonTick` in `main.js`):** from the
+     12-21 log's "Lake Victoria's water looked bright teal at 03:10 … worth a look", in a week with a full Moon (24
+     December), and on Jason's "SO COOL" / "keep going on this!" for the night sky.
+     - **The bug:** `NIGHT_WATER` (12-20) drew night water at 0.3 of its day colours, but in linear light, which the
+       screen shows as about 0.58, so lakes still glowed. Now it's 0.07 with no Moon, up to 0.13 under a full one high in
+       a clear sky. Still Claude's call, not Jason's: two constants in `moonlight.js`. Daytime water is unchanged.
+     - **The Moon's road:** the sea, lakes and rivers glitter under the real Moon, where ripples lean just so to mirror it
+       at you (slopes spread like a bell curve, the way Cox and Munk read the Sun's glitter, **from memory,
+       unverified**). So it's long and narrow under a low Moon and spreads to a pool under a high one; a lake's is
+       narrower than the sea's rougher one; amber when the Moon is low, silver when it's up. Its strength follows how much
+       of the Moon is lit (a half Moon gives about 30% of a full one), the dark, the cloud where its light comes through
+       (looked up toward the Moon, not overhead), and the land: a ridge between you and the Moon hides it.
+     - **Said once a night,** on or by the sea or a lake: "The full Moon is in the east, and its light lies on the sea in a
+       road of silver that ends at Nyo."
+     - **Waking on a lake's bed, fixed:** things were set down over the *ground*, and some great lakes' terrain lies well
+       under their water (Great Slave Lake's by about 30 m). Waking, atlas travel and stepping off a highway now go by the
+       higher of the land and the water (`topOf`), and a sea-born creature opened on water by a link with no `alt` wakes
+       afloat. A lake's HUD line gives its real depth there (Great Slave Lake: 28 m, where it said 8 M DEEP and 23 M DOWN), and
+       "M UP" over a lake counts from its surface.
+     - **Verified:** 6 tests (`test/moonlight.test.js`). Headless: the Ionian Sea with a low Moon (desktop and Pixel 7,
+       and `main` at the same instant), off Virginia at dusk and at 19:30 local on 22 December, Great Slave Lake on the
+       real clock (afloat from the first frame, aurora and Moon both on the water), Lake Geneva full Moon, new Moon and
+       noon, the Rhine; no page errors. Shots in `docs/shots/2026-12-22-moon-road/`.
+     - **Not true to life, or not done:** the road ignores the swell's blocking and the exact shape of the Moon's 8° disc;
+       cloud dims the whole road at once instead of breaking it up; the land isn't lit by the Moon yet; frame rate on a real
+       phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
