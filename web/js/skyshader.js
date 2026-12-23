@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
 import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON, LAKE_STORM_KM, LAKE_STORM_LAT } from "./weather.js";
 import { R_EARTH } from "./geo.js";
+import { cloudLight, moonTint, SHADOW } from "./moonlight.js";
 import { AURORA_GLSL } from "./auroraglsl.js";
 import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
 
@@ -51,6 +52,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uCam;
   uniform float uLogFar;
   uniform float uLat0, uLon0, uKx, uKz, uWindKm;
+  uniform vec3 uKeyDir, uKeyCol; // what lights the clouds and casts their shadows: the Sun, or on a dark night the Moon
   uniform vec3 uSunDir, uSunCol, uAmbTop, uAmbBot, uZenith, uHorizon, uHalo, uSunDisc, uFogCol;
   uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime, uFlashOn, uMist;
   uniform vec3 uMoonDir; uniform float uMoonUp;
@@ -294,9 +296,9 @@ const fragmentShader = /* glsl */ `
     // on the clouds from above, they sit at the far end of the stretch, so step evenly instead.
     float K = uCam.y > uSlab.y ? 1.0 : 5.0;
     float L = t1 - t0, j = bayer4(gl_FragCoord.xy), norm = L / (exp2(K) - 1.0);
-    float cosT = dot(rd, uSunDir);
+    float cosT = dot(rd, uKeyDir);
     float phase = mix(hg(cosT, -0.25), hg(cosT, 0.6), 0.6);
-    vec2 sunQ = vec2(uSunDir.x, -uSunDir.z) * 0.001; // km of air per metre toward the sun
+    vec2 sunQ = vec2(uKeyDir.x, -uKeyDir.z) * 0.001; // km of air per metre toward the sun
     for (int i = 0; i < 64; i++) {
       if (i >= n || T < 0.03) break;
       float u = (float(i) + j) / float(n);
@@ -325,13 +327,13 @@ const fragmentShader = /* glsl */ `
           float od = 0.0;
           for (int k = 0; k < 2; k++) {
             float s = 150.0 * pow(3.5, float(k));
-            od += cloud(q + sunQ * s, alt + uSunDir.y * s, cover, storm, 1.0, base) * s * 0.6;
+            od += cloud(q + sunQ * s, alt + uKeyDir.y * s, cover, storm, 1.0, base) * s * 0.6;
           }
           lit = mix(exp(-SIGMA * 0.25 * od), 0.6, far);
         }
         float powder = 1.0 - exp(-d * 6.0);
         float top = (alt - base) / (1200.0 + 2800.0 * cover + 6000.0 * storm);
-        vec3 col = uSunCol * lit * min(phase, 2.5) * mix(0.7, 1.5, powder) + mix(uAmbBot, uAmbTop, clamp(top, 0.0, 1.0)) * (0.8 - 0.3 * storm);
+        vec3 col = uKeyCol * lit * min(phase, 2.5) * mix(0.7, 1.5, powder) + mix(uAmbBot, uAmbTop, clamp(top, 0.0, 1.0)) * (0.8 - 0.3 * storm);
         col += vec3(0.78, 0.82, 1.0) * 2.4 * flashAt(q, alt, base, storm); // lightning, lighting the storm from inside
         col = 1.0 - exp(-1.6 * col); // soft shoulder: sunlit tops stay white without clipping flat
         float a = 1.0 - exp(-SIGMA * d * dt);
@@ -372,8 +374,8 @@ const fragmentShader = /* glsl */ `
   }
   vec3 lensColor(float h, float a) {
     bool below = uCam.y < h; // seen from beneath: shaded, glowing where thin toward the sun
-    float cosT = dot(rd, uSunDir);
-    vec3 sun = below ? uSunCol * (0.35 + 0.5 * (1.0 - a) * min(hg(cosT, 0.6), 2.5)) : uSunCol * (0.75 + 0.35 * min(hg(cosT, 0.3), 2.0));
+    float cosT = dot(rd, uKeyDir);
+    vec3 sun = below ? uKeyCol * (0.35 + 0.5 * (1.0 - a) * min(hg(cosT, 0.6), 2.5)) : uKeyCol * (0.75 + 0.35 * min(hg(cosT, 0.3), 2.0));
     vec3 c = sun + (below ? mix(uAmbBot, uAmbTop, 0.45) : uAmbTop) * 0.8;
     return 1.0 - exp(-1.6 * c);
   }
@@ -382,8 +384,8 @@ const fragmentShader = /* glsl */ `
   // crosses the middle of the cloud layer. Cheap, so the ground and the air can both ask.
   float cloudShadow(vec3 pos, float alt) {
     float h = BASE0 + land(pos.xz).g + 900.0;
-    if (uSunDir.y < 0.02 || alt > h) return 0.0;
-    vec3 p = pos + uSunDir * ((h - alt) / uSunDir.y);
+    if (uKeyDir.y < 0.02 || alt > h) return 0.0;
+    vec3 p = pos + uKeyDir * ((h - alt) / uKeyDir.y);
     float lat; vec2 q = airKm(p, lat);
     float cover, storm, base; weather(q, lat, p.xz, cover, storm, base);
     return smoothstep(0.0, 0.3, cloud(q, max(h, base + 600.0), cover, storm, 1.0, base));
@@ -476,7 +478,7 @@ const fragmentShader = /* glsl */ `
     if (!open && uClouds > 0.5 && uShadow > 0.0 && fogAt(tScene) < 0.95) {
       vec3 sp = uCam + rd * tScene;
       vec2 sxz = sp.xz - uCam.xz;
-      bg *= 1.0 - 0.42 * uShadow * cloudShadow(sp, sp.y + dot(sxz, sxz) / TWO_R);
+      bg *= 1.0 - ${SHADOW.toFixed(2)} * uShadow * cloudShadow(sp, sp.y + dot(sxz, sxz) / TWO_R);
     }
 
     if (uClouds > 0.5) {
@@ -488,7 +490,7 @@ const fragmentShader = /* glsl */ `
         float n = texture(tWeather, vec2(qc.x / 95.0, qc.y / 300.0) + 0.61).r;
         float cov = smoothstep(0.6, 0.9, n) * (0.35 + cloudiness(lat));
         float f = smoothstep(uFogNear, uFogFar * 4.0, t0 * cosF);
-        bg = mix(bg, mix(mix(uAmbTop, uSunCol, 0.55), uFogCol, f), cov * 0.5 * (1.0 - f));
+        bg = mix(bg, mix(mix(uAmbTop, uKeyCol, 0.55), uFogCol, f), cov * 0.5 * (1.0 - f));
       }
       vec3 C = vec3(0.0); float T = 1.0, tHalf = -1.0;
       float c0 = -1.0, c1 = -1.0, r0 = -1.0, r1 = -1.0;
@@ -583,6 +585,7 @@ export function buildSkyShader() {
     tScene: U(rt.texture), tDepth: U(rt.depthTexture), tWeather: U(weather), tNoise: U(noise),
     uInvProj: U(new THREE.Matrix4()), uCamWorld: U(new THREE.Matrix4()), uCam: U(new THREE.Vector3()), uLogFar: U(1),
     uLat0: U(0), uLon0: U(0), uKx: U(1), uKz: U(1), uWindKm: U(0),
+    uKeyDir: U(new THREE.Vector3(0, 1, 0)), uKeyCol: U(new THREE.Color()),
     uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunCol: U(new THREE.Color()), uAmbTop: U(new THREE.Color()), uAmbBot: U(new THREE.Color()),
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
     uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uMist: U(0),
@@ -612,9 +615,10 @@ export function buildSkyShader() {
   return {
     /**
      * frame: the world frame; sun: { altitude, dir }; day 0..1; fog: { near, far, color (linear) };
-     * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1).
+     * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1);
+     * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null.
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
@@ -635,7 +639,12 @@ export function buildSkyShader() {
       uniforms.uSunCol.value.setRGB(1, 0.97 - 0.35 * gold, 0.95 - 0.55 * gold).multiplyScalar(0.12 + 0.95 * day);
       // Sólstafir are strongest when the sun is low and golden; shadows only while it's up.
       const up = Math.min(1, Math.max(0, (sun.altitude + 1) / 4));
-      uniforms.uShadow.value = up * day;
+      // On a dark night the clouds take the Moon's light instead, and their shadows cross the land by it.
+      const key = cloudLight(sun.altitude, day, (sky && moonlight) || { aloft: 0, land: 0 }, sky?.moon.y);
+      uniforms.uShadow.value = key.shade;
+      if (key.moon) { uniforms.uKeyDir.value.copy(sky.moon); uniforms.uKeyCol.value.setRGB(...moonTint(sky.moon.y)); }
+      else { uniforms.uKeyDir.value.copy(sun.dir); uniforms.uKeyCol.value.setRGB(1, 0.97 - 0.35 * gold, 0.95 - 0.55 * gold); }
+      uniforms.uKeyCol.value.multiplyScalar(key.level);
       // Where the sun sits on screen; the rays fade as it leaves the frame or goes behind you.
       camera.updateMatrixWorld();
       sunPoint.copy(sun.dir).multiplyScalar(1e5).add(camera.position).project(camera);

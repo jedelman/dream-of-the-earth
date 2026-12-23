@@ -2701,8 +2701,34 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        real clock (afloat from the first frame, aurora and Moon both on the water), Lake Geneva full Moon, new Moon and
        noon, the Rhine; no page errors. Shots in `docs/shots/2026-12-22-moon-road/`.
      - **Not true to life, or not done:** the road ignores the swell's blocking and the exact shape of the Moon's 8° disc;
-       cloud dims the whole road at once instead of breaking it up; the land isn't lit by the Moon yet; frame rate on a real
+       cloud dims the whole road at once instead of breaking it up; the land isn't lit by the Moon yet (it is since 12-23, below); frame rate on a real
        phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
+   - **Moonlight on the land (built 12-23, overnight; `moonOnLand`, `cloudLight`, `moonTint` in `moonlight.js`, `moonLightTick` in
+     `main.js`, the key light in `skyshader.js`):** the 12-22 night's own next step, on the eve of the full Moon (24
+     December), and on Jason's "SO COOL" / "keep going on this!" for the night sky. Before, a full-Moon night and a moonless
+     one lit the land exactly the same.
+     - **The land:** on a dark night a second directional light shines from where the real Moon is, so slopes turned to it
+       stand out and slopes turned away stay dark. Its strength follows how much of the Moon is lit (a half Moon gives about
+       30%), its height and the cloud toward it (overcast leaves a quarter). Blue once it's up, amber when it's low: silver
+       light was tried first and looked like an overcast day. A full Moon is about a quarter of the Sun's strength here
+       (really it's some 400,000 times fainter, **from memory, unverified**).
+     - **The clouds:** the sky shader lit them, and cast their shadows, by the Sun alone. Now one "key light" does both: the
+       Sun, or on a dark night the Moon. So clouds have silver edges and moonlit tops, and their shadows slide over the land
+       by moonlight. The Sun's last glow fades out (5° to 7° under the horizon) before the Moon's comes in (7° to 11°), so
+       nothing jumps. A shadow takes no more than the Moon brought, so level land is never darker for having a Moon.
+     - **The valley fog** lies white under it.
+     - **Said once a night** in a stretch of country, on land: "The full Moon is high in the south, and the land lies blue
+       and silver under it, with the shadows of the clouds sliding over it."
+     - **My calls, not Jason's:** the strengths, the blue and the words. `MOONLIGHT` in `moonlight.js` holds the numbers.
+     - **Verified:** 4 tests (`test/moonlight.test.js`; one caught the clouds' light jumping at dusk, another at moonrise).
+       Headless, the same frozen instant with the moonlight on and off (`__dream.moonlightOn(false)`): Denali on 23
+       December with cloud shadows (desktop and Pixel 7) and with its valleys full of moonlit fog, the Rockies under
+       overcast, the Sahara with a low Moon, woods inland of Norfolk on a Pixel 7. By day and at new moon the picture is
+       identical, pixel for pixel. No page errors. Shots in `docs/shots/2026-12-23-moonlit-land/`.
+     - **Not true to life, or not done:** hills and trees cast no shadows (nor do they by day); a low Moon behind a ridge
+       still lights the valley's facing slopes; the stars don't fade under a full Moon; the globe's night side isn't lit;
+       frame rate on a real phone **unverified** (cloud shadows now cost at night what they cost by day). Nothing stored or
+       sent; no new data, records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
