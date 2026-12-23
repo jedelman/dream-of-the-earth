@@ -5,7 +5,7 @@ import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, l
 import { makeBolts } from "./boltfx.js";
 import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
-import { moonOnWater, moonThrough, moonHidden, moonLine, moonWay } from "./moonlight.js";
+import { moonOnWater, moonOnLand, moonTint, MOONLIGHT, NIGHT_SKY, moonThrough, moonHidden, moonLine, moonLandLine, moonWay } from "./moonlight.js";
 import { setMoonWater } from "./moonglsl.js";
 import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, ringLine } from "./aurora.js";
 import { setAuroraMirror } from "./auroraglsl.js";
@@ -214,9 +214,10 @@ resize();
 
 const hemi = new THREE.HemisphereLight(0xb9a8ff, 0x3a2a55, 1.2);
 const sunLight = new THREE.DirectionalLight(0xfff0d0, 2.2);
-scene.add(hemi, sunLight, sunLight.target);
+const moonLight = new THREE.DirectionalLight(0xffffff, 0); // on dark nights, from the real Moon (moonTick)
+scene.add(hemi, sunLight, sunLight.target, moonLight, moonLight.target);
 // Lit things that fade (cairns) draw in the transparent pass, after the sky, so the light reaches there too.
-for (const l of [hemi, sunLight]) l.layers.enable(TRANSPARENT_LAYER);
+for (const l of [hemi, sunLight, moonLight]) l.layers.enable(TRANSPARENT_LAYER);
 // The sky and its clouds are one shader pass over the opaque world (skyshader.js).
 const skyPass = buildSkyShader();
 const sea = buildSea(); // rings around the camera, out past the horizon
@@ -473,27 +474,41 @@ function valleyFogTick(t, unix) {
 }
 // The Moon on the water (12-22): the real Moon lays a road of glitter on the sea, lakes and rivers, and lights them a
 // little; none behind cloud or a hill, or under water. Looked at every 2 s, and eased. Once a night the log says so.
-const moonlit = { at: -Infinity, road: 0, night: 0, want: { road: 0, night: 0 }, said: "" };
+// And on the land (12-23): a directional light from where the Moon is, and the clouds lit by it (skyshader.js).
+const moonlit = { at: -Infinity, on: true, road: 0, night: 0, land: 0, aloft: 0, want: { road: 0, night: 0, land: 0, aloft: 0 }, said: "", saidLand: "" };
+/** Point the Moon's light at p, as strong as it is tonight. */
+function moonLightTick(p) {
+  const dir = skyCache?.moon, on = moonlit.on && dir ? moonlit.land : 0;
+  moonLight.intensity = MOONLIGHT.land * on;
+  if (!on) return;
+  moonLight.position.set(p.x + dir.x * 10000, p.y + dir.y * 10000, p.z + dir.z * 10000);
+  moonLight.target.position.copy(p);
+  moonLight.color.setRGB(...moonTint(dir.y, MOONLIGHT.blue));
+}
 function moonTick(t, dt, unix, sunAlt, ll, underwater) {
   const dir = skyCache?.moon;
-  if (!world || !dir || state.realm || state.ride || underwater) { moonlit.at = -Infinity; moonlit.road = moonlit.night = 0; setMoonWater(null, 0, 0, t); return; }
+  if (!world || !dir || state.realm || state.ride || underwater) { moonlit.at = -Infinity; moonlit.road = moonlit.night = moonlit.land = moonlit.aloft = 0; setMoonWater(null, 0, 0, t); return; }
   if (t - moonlit.at > 2) {
     const first = moonlit.at === -Infinity, p = state.pos, c = skyCache.clock;
     moonlit.at = t;
     const q = moonThrough(dir), through = world.frame.toLatLon(p.x + q.x, p.z + q.z);
     const cover = weatherHere(through.lat, through.lon, unix).cover, hidden = dir.y > -0.02 ? moonHidden(world.terrain.heightAt, { x: p.x, y: p.y + 2, z: p.z }, dir) : 1;
-    moonlit.want = moonOnWater({ y: dir.y, lit: c.moonLit, sunAlt, cover, hidden });
+    moonlit.want = { ...moonOnWater({ y: dir.y, lit: c.moonLit, sunAlt, cover, hidden }), ...moonOnLand({ y: dir.y, lit: c.moonLit, sunAlt, cover }) };
     if (first) Object.assign(moonlit, moonlit.want);
     window.__dream.moonlight = { ...moonlit.want, y: dir.y, way: moonWay(dir), lit: c.moonLit, cover, hidden };
+    window.__dream.moonlightOn = (on) => { moonlit.on = !!on; }; // for side-by-side checks: the land and clouds only
     const w = waterHere();
+    if (!w && moonlit.want.land > 0.35 && dir.y > 0.08 && cover < 0.6) {
+      const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+      if (key !== moonlit.saidLand) { moonlit.saidLand = key; logLine(moonLandLine({ lit: c.moonLit, waxing: c.waxing, dir, cover }), "sky"); }
+    }
     if (w && w.water !== "river" && moonlit.want.road > 0.35 && dir.y > 0.03) {
       const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
       if (key !== moonlit.said) { moonlit.said = key; logLine(moonLine({ lit: c.moonLit, waxing: c.waxing, dir, water: w.water === "sea" ? "the sea" : w.name || (w.reservoir ? "the reservoir" : "the lake"), who: myName }), "sky"); }
     }
   }
   const k = Math.min(1, dt * 0.7);
-  moonlit.road += (moonlit.want.road - moonlit.road) * k;
-  moonlit.night += (moonlit.want.night - moonlit.night) * k;
+  for (const f of ["road", "night", "land", "aloft"]) moonlit[f] += (moonlit.want[f] - moonlit[f]) * k;
   setMoonWater(dir, moonlit.road, moonlit.night, t);
 }
 // The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
@@ -3739,7 +3754,8 @@ function frame() {
   sunLight.position.set(p.x + dir.x * 10000, p.y + dir.y * 10000, p.z + dir.z * 10000);
   sunLight.target.position.copy(p);
   sunLight.intensity = 0.15 + 2.2 * day;
-  hemi.intensity = 0.45 + 0.9 * day;
+  hemi.intensity = NIGHT_SKY + 0.9 * day;
+  moonLightTick(p);
   // The aurora lights the land a little: the sky's light turns green, and a bright display overhead brightens it.
   hemi.color.copy(AUR_SKY).lerp(AUR_GREEN, 0.55 * aur.glow);
   hemi.intensity += 0.6 * aur.glow * (1 - day);
@@ -3781,7 +3797,9 @@ function frame() {
   updateInland(t, dir, day, horizon, tide.y);
   moonTick(t, dt, unixAt(t), sunState.altitude, view.ll, underwater);
   { const g = sunInfo.gold * (sunState.altitude > -4 ? 1 : 0); fogLight.setRGB(1, 0.97 - 0.2 * g, 0.95 - 0.3 * g).multiplyScalar(0.22 + 0.78 * day); }
-  updateFogSheet(world?.fogSheet, { grow: vfog.grow, amount: state.realm || underwater ? 0 : vfog.amount, t, sunDir: dir, day, sunCol: fogLight, mist: vfog.mist });
+  const byMoon = moonlit.on && moonlit.land > 0.02 && sunState.altitude < -7 && skyCache?.moon.y > 0; // the valley fog lies white under it
+  if (byMoon) fogLight.setRGB(...moonTint(skyCache.moon.y)).multiplyScalar(0.3 + 0.4 * moonlit.land);
+  updateFogSheet(world?.fogSheet, { grow: vfog.grow, amount: state.realm || underwater ? 0 : vfog.amount, t, sunDir: byMoon ? skyCache.moon : dir, day, sunCol: fogLight, mist: vfog.mist });
   // The shared clock: the real one, or ?t= when it's fixed. Sky beings and
   // clouds follow it, so every player sees the same sky.
   const unix = unixAt(t);
@@ -3865,7 +3883,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }

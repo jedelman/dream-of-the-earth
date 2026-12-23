@@ -3,8 +3,9 @@
 // (Cox and Munk's way of reading the Sun's glitter from the air), so it's long and narrow under a low Moon and draws up
 // into a pool under a high one, without marching anything.
 import * as THREE from "three";
-import { NIGHT_WATER } from "./moonlight.js";
+import { NIGHT_WATER, MOONLIGHT } from "./moonlight.js";
 
+const v3 = (c) => `vec3(${c.map((x) => x.toFixed(3)).join(", ")})`;
 export const MOON_WATER_GLSL = /* glsl */ `
   uniform vec3 uMoonDir; uniform vec3 uMoonK; // uMoonK: the road's strength, how lit the whole water is, the clock (s)
   // Water at night: dark, less so under the Moon; its day colours from about 1° of Sun under the horizon.
@@ -25,7 +26,7 @@ export const MOON_WATER_GLSL = /* glsl */ `
     vec2 cell = floor(p / size);
     float own = moonHash(vec3(cell, 7.0));
     float catches = step(1.0 - 0.75 * lean, moonHash(vec3(cell, floor(uMoonK.z * 2.2 + own * 8.0))));
-    vec3 tint = mix(vec3(1.0, 0.72, 0.42), vec3(0.86, 0.92, 1.0), smoothstep(0.02, 0.35, uMoonDir.y)); // amber when low
+    vec3 tint = mix(${v3(MOONLIGHT.low)}, ${v3(MOONLIGHT.high)}, smoothstep(0.02, 0.35, uMoonDir.y)); // amber when low
     float sheen = floor(lean * 4.0 + 0.5) / 4.0; // banded, like the rest of the water
     return tint * uMoonK.x * (0.1 * sheen + 0.75 * catches);
   }

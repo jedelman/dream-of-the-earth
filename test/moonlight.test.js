@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NIGHT_WATER, phaseLight, moonOnWater, moonThrough, moonHidden, moonWay, moonLine } from "../web/js/moonlight.js";
+import { NIGHT_WATER, MOONLIGHT, NIGHT_SKY, SHADOW, phaseLight, moonOnWater, moonOnLand, moonTint, cloudLight, moonLandLine, moonThrough, moonHidden, moonWay, moonLine } from "../web/js/moonlight.js";
 
 const night = { y: 0.6, lit: 1, sunAlt: -30, cover: 0 };
 
@@ -52,4 +52,51 @@ test("the words: which way, how full, whose road", () => {
   assert.match(say(0.8, false), /^The Moon, a little past full, is/);
   assert.match(say(0.99, true, 0.1), /road of amber/); // low, it's drawn amber
   assert.match(say(0.5, true), /^The half Moon is/);
+});
+
+// ---- On the land (12-23) ----
+test("moonlight on the land: strongest under a full Moon in a clear dark sky, none by day, new or set, some of it left under overcast", () => {
+  const all = moonOnLand(night);
+  assert.ok(Math.abs(all.land - 1) < 1e-9 && Math.abs(all.aloft - 1) < 1e-9);
+  for (const off of [{ sunAlt: 5 }, { sunAlt: -2 }, { y: -0.1 }, { lit: 0 }]) assert.deepEqual(moonOnLand({ ...night, ...off }), { aloft: 0, land: 0 }, JSON.stringify(off));
+  const grey = moonOnLand({ ...night, cover: 1 });
+  assert.ok(grey.land > 0.1 && grey.land < 0.4 && grey.aloft === all.aloft); // the cloud tops keep all of it
+});
+
+test("the light changes hands from the Sun to the Moon without a jump, through dusk and as the Moon rises and fades", () => {
+  const day = (alt) => Math.max(0, Math.min(1, (alt + 6) / 16));
+  const at = (sunAlt, y, lit = 1) => cloudLight(sunAlt, day(sunAlt), moonOnLand({ y, lit, sunAlt }), y);
+  const smooth = (f, from, to, n, what) => {
+    for (let k = 1, was = f(from); k <= n; k++) {
+      const now = f(from + ((to - from) * k) / n);
+      assert.ok(Math.abs(now.level - was.level) < 0.02 && Math.abs(now.shade - was.shade) < 0.03, `${what} at ${k}`);
+      if (now.moon !== was.moon) assert.ok(now.level < 0.02 && was.level < 0.02, `${what}: dark when it changes hands`);
+      was = now;
+    }
+  };
+  smooth((a) => at(a, 0.6), 20, -30, 1000, "dusk");
+  smooth((y) => at(-30, y), -0.05, 0.6, 1000, "moonrise");
+  smooth((l) => at(-30, 0.6, l), 0, 1, 1000, "the month");
+  assert.deepEqual([at(-30, 0.6).moon, at(30, 0.6).moon, at(-30, 0.6, 0).moon], [true, false, false]);
+  assert.ok(Math.abs(at(-30, 0.6, 0).level - 0.12) < 1e-9); // a moonless night is as it was
+  assert.ok(at(-30, 0.6).level < 0.6 * at(30, 0.6).level); // and a full Moon is still night
+});
+
+test("no spot is darker for the Moon: a cloud's shadow never takes more than the Moon brought", () => {
+  for (let c = 0; c <= 1; c += 0.05) for (let l = 0.1; l <= 1; l += 0.1) for (const y of [0.1, 0.5, 1]) {
+    const m = moonOnLand({ ...night, y, lit: l, cover: c }), k = cloudLight(-30, 0, m, y);
+    if (k.moon) assert.ok((NIGHT_SKY + MOONLIGHT.land * m.land * y) * (1 - SHADOW * k.shade) ** 2.2 >= NIGHT_SKY - 1e-9, `cover ${c}, lit ${l}, y ${y}`);
+  }
+});
+
+test("its colour: amber low, silver high, blue on the land; and the words", () => {
+  assert.deepEqual(moonTint(0), MOONLIGHT.low);
+  moonTint(1).forEach((v, i) => assert.ok(Math.abs(v - MOONLIGHT.high[i]) < 1e-9));
+  const [r, , b] = moonTint(1, MOONLIGHT.blue);
+  assert.ok(b > 2 * r);
+  const say = (y, x, cover = 0) => moonLandLine({ lit: 0.99, waxing: true, dir: { x, y, z: 0 }, cover });
+  assert.equal(say(0.5, 0.87), "The full Moon is in the east, and the land lies blue and silver under it.");
+  assert.equal(say(0.8, -0.6, 0.4), "The full Moon is high in the west, and the land lies blue and silver under it, with the shadows of the clouds sliding over it.");
+  assert.match(say(0.1, 1), /low in the east, and the land lies dim and amber/);
+  assert.match(say(0.97, 0.2), /almost overhead/);
 });

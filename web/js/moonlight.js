@@ -1,4 +1,4 @@
-// Moonlight on water (12-22). The Moon in the sky is the real one, with its real phase; now the sea, lakes and rivers
+// Moonlight on water (12-22) and on the land (12-23, below). The Moon in the sky is the real one, with its real phase; now the sea, lakes and rivers
 // answer it. A road of silver glitter lies on the water under it, and the water is as dark or as light as the night's
 // Moon makes it. Pure, so Node can test it; water.js and inlandwater.js draw it (moonGlade in MOON_WATER_GLSL).
 
@@ -43,11 +43,52 @@ export function moonHidden(heightAt, p, dir) {
   return smoothstep(-0.03, 0.03, most - tan);
 }
 
+// ---- On the land (12-23) ----
+/** The Moon's light, as linear RGB: amber when it's low, silver when it's up, and on the land a cold blue (what eyes, and
+ *  films, make of moonlight; silver there looked like an overcast day). land: how strong a full Moon is as a directional
+ *  light on the land (the Sun's is about 2.35). cloud: how bright it makes a cloud (the Sun: 1.07). */
+export const MOONLIGHT = { low: [1, 0.72, 0.42], high: [0.86, 0.92, 1], blue: [0.42, 0.62, 1], land: 0.62, cloud: 0.42 };
+/** The night sky's own light on the land (main.js's hemisphere light), and how much of a spot's light a cloud's shadow
+ *  takes at its darkest (the sky shader). */
+export const NIGHT_SKY = 0.45, SHADOW = 0.42;
+/** Its colour by the sine of its altitude, toward `high` (silver, or MOONLIGHT.blue for the land). */
+export const moonTint = (y, high = MOONLIGHT.high) => { const k = smoothstep(0.02, 0.35, y); return MOONLIGHT.low.map((v, i) => v + (high[i] - v) * k); };
+
+/**
+ * What the Moon gives the world around you, 0..1: { aloft (above the clouds, so on the clouds), land (under them) }.
+ * Takes what moonOnWater does. Thick cloud takes most of it from the land, not all: an overcast full Moon still shows.
+ */
+export function moonOnLand({ y, lit, sunAlt, cover = 0 }) {
+  const aloft = phaseLight(lit) * smoothstep(-3, -10, sunAlt) * smoothstep(-0.01, 0.12, y);
+  return { aloft, land: aloft * (1 - 0.75 * smoothstep(0.35, 0.85, cover)) };
+}
+
+/**
+ * The one light the clouds are lit by and cast shadows from: the Sun, or on a dark night the Moon. { moon (whether it's
+ * the Moon), level (how bright), shade (how strong the shadows on the ground are, 0..1) }. The Sun's last glow fades to
+ * nothing before the light changes hands, so nothing jumps. day: 0..1; aloft and land: moonOnLand's; y: the sine of the
+ * Moon's altitude. A shadow takes only
+ * the Moon's share of the light, so under thick cloud, where little of it reaches the land, there's little to take.
+ */
+export function cloudLight(sunAlt, day, { aloft, land }, y = 1) {
+  const sun = 0.12 + 0.95 * day, over = smoothstep(-5, -7, sunAlt) * smoothstep(0, 0.04, aloft);
+  if (over < 1) return { moon: false, level: sun * (1 - over), shade: Math.min(1, Math.max(0, (sunAlt + 1) / 4)) * day };
+  const took = smoothstep(-7, -11, sunAlt), its = MOONLIGHT.land * land * Math.max(0, y);
+  // The shader darkens the picture as shown (sRGB, roughly the 2.2th root of the light), so the share is taken there.
+  const most = (1 - (NIGHT_SKY / (NIGHT_SKY + its)) ** (1 / 2.2)) / SHADOW;
+  return { moon: true, level: MOONLIGHT.cloud * (aloft - 0.04) * took, shade: took * smoothstep(0.04, 0.3, aloft) * Math.min(1, most) };
+}
+
 const POINTS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 /** The way to the Moon in words, from its local direction (x east, z south). */
 export const moonWay = (dir) => POINTS[Math.round((((Math.atan2(dir.x, -dir.z) * 180) / Math.PI + 360) % 360) / 45) % 8];
+const moonName = (lit, waxing) => (lit > 0.97 ? "The full Moon" : lit > 0.6 ? `The Moon, ${waxing ? "nearly" : "a little past"} full,` : lit > 0.4 ? "The half Moon" : "The thin Moon");
 /** Said once a night: the Moon's road over this water. water: "the sea", "Lake Geneva"; who: your creature's name. */
 export function moonLine({ lit, waxing, dir, water, who }) {
-  const how = lit > 0.97 ? "The full Moon" : lit > 0.6 ? `The Moon, ${waxing ? "nearly" : "a little past"} full,` : lit > 0.4 ? "The half Moon" : "The thin Moon";
-  return `${how} is in the ${moonWay(dir)}, and its light lies on ${water} in a road of ${dir.y < 0.2 ? "amber" : "silver"} that ends at ${who}.`;
+  return `${moonName(lit, waxing)} is in the ${moonWay(dir)}, and its light lies on ${water} in a road of ${dir.y < 0.2 ? "amber" : "silver"} that ends at ${who}.`;
+}
+/** Said once a night: the land by moonlight. cover: the cloud about, 0..1 (its shadows are named when there are some). */
+export function moonLandLine({ lit, waxing, dir, cover = 0 }) {
+  const where = dir.y > 0.94 ? "almost overhead" : `${dir.y < 0.2 ? "low " : dir.y > 0.7 ? "high " : ""}in the ${moonWay(dir)}`;
+  return `${moonName(lit, waxing)} is ${where}, and the land lies ${dir.y < 0.2 ? "dim and amber" : "blue and silver"} under it${cover > 0.15 && cover < 0.6 ? ", with the shadows of the clouds sliding over it" : ""}.`;
 }
