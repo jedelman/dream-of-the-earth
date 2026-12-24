@@ -9,6 +9,7 @@ import { moonOnWater, moonOnLand, moonTint, MOONLIGHT, NIGHT_SKY, moonThrough, m
 import { setMoonWater } from "./moonglsl.js";
 import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, ringLine } from "./aurora.js";
 import { setAuroraMirror } from "./auroraglsl.js";
+import { iceVeil, haloAt, cloudIn, haloLine } from "./halo.js";
 import { lightningLine, crawlerLine } from "./lightning.js";
 import { makeFrame, offset, vecToLatLon } from "./geo.js";
 import { network, nearestNode, CLASSES } from "./ley.js";
@@ -510,6 +511,52 @@ function moonTick(t, dt, unix, sunAlt, ll, underwater) {
   const k = Math.min(1, dt * 0.7);
   for (const f of ["road", "night", "land", "aloft"]) moonlit[f] += (moonlit.want[f] - moonlit[f]) * k;
   setMoonWater(dir, moonlit.road, moonlit.night, t);
+}
+// Rings round the Moon and the Sun (12-24): thin ice high up, ahead of the weather (halo.js). Looked at every 2 s, and
+// eased; the first time one stands in a stretch of country, the log says so, and how long the weather behind it will be.
+const ringed = { at: -Infinity, on: true, by: null, ring: 0, dogs: 0, want: { by: null, ring: 0, dogs: 0, seen: 0 }, said: "", since: Infinity };
+function haloTick(t, dt, unix, sunAlt, sunDir, ll, underwater) {
+  const moon = skyCache?.moon;
+  if (!world || !moon || state.realm || state.ride) { ringed.at = -Infinity; ringed.ring = ringed.dogs = 0; ringed.want = { by: null, ring: 0, dogs: 0, seen: 0 }; return null; }
+  if (t - ringed.at > 2) {
+    const first = ringed.at === -Infinity;
+    ringed.at = t;
+    const veil = iceVeil(ll.lat, ll.lon, unix), cover = weatherHere(ll.lat, ll.lon, unix).cover;
+    const w = (ringed.want = haloAt({ veil, sunAlt, moonY: moon.y, lit: skyCache.clock.moonLit, cover }));
+    w.seen *= 1 - vfog.mist; // nor from down in the valley fog
+    if (first) Object.assign(ringed, { ring: w.ring, dogs: w.dogs });
+    window.__dream.halo = { ...w, veil, cover };
+    window.__dream.haloOn = (on) => { ringed.on = !!on; }; // for side-by-side checks
+    window.__dream.lookHalo = lookAtHalo;
+    if (!(w.seen > 0.35) || underwater) ringed.since = Infinity;
+    else ringed.since = Math.min(ringed.since, t);
+    if (t - ringed.since > 5) { // in view a few seconds: waking, you may still be dropping into a valley's fog
+      const key = `${w.by}:${w.by === "sun" ? Math.floor((unix + (ll.lon / 15) * 3600) / 86400) : auroraNight(ll.lon, unix)}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+      if (key !== ringed.said) {
+        ringed.said = key;
+        logLine(haloLine({ by: w.by, dogs: w.dogs, dir: w.by === "sun" ? sunDir : moon, hours: cloudIn((u) => weatherHere(ll.lat, ll.lon, u).cover, unix), who: myName }), "sky");
+      }
+    }
+  }
+  if (ringed.want.by) ringed.by = ringed.want.by; // the last one fades where it stood; the Sun's is long gone before the Moon's comes
+  const k = Math.min(1, dt * 0.7);
+  for (const f of ["ring", "dogs"]) ringed[f] += (ringed.want[f] - ringed[f]) * k;
+  return ringed.on ? ringed : null;
+}
+/** The camera looks up past you at the ring for a few seconds, wide enough to hold it (a phone's narrow view more so). */
+function lookAtHalo() {
+  const dir = ringed.want.by === "sun" ? sunInfo.dir : skyCache?.moon;
+  if (ringed.want.seen < 0.15 || !dir) return false;
+  const at = state.pos.clone().addScaledVector(new THREE.Vector3(dir.x, dir.y, dir.z), 4000), shot = beingShot(state.pos.clone(), at);
+  const fov = Math.min(100, Math.max(66, (2 * Math.atan(0.52 / camera.aspect) * 180) / Math.PI));
+  director.play("halo", simT, (ctx, age) => ({ ...shot(ctx, age), fov }), { dur: 7, blendIn: 1.2, blendOut: 1.5 });
+  return true;
+}
+/** A tap on the open sky: a ring round the Moon or the Sun, or the aurora; with both up, they take turns, the ring first. */
+function lookUp() {
+  const lights = auroraShows();
+  ringed.turn = !(lights && ringed.turn) && lookAtHalo();
+  if (!ringed.turn && lights) lookAtAurora();
 }
 // The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
 // and how busy the night; the sky shader draws it behind the clouds). The first night you see it in a stretch of
@@ -2019,7 +2066,7 @@ function onTap(clientX, clientY) {
   if (!allows("tap")) return; // not held in a ring (its lanes are chosen, not tapped), riding, travelling, or at the globe
   director.input(simT);
   const hit = pick(clientX, clientY);
-  if (!hit) { if (auroraShows()) lookAtAurora(); return; } // open sky: with the lights up, look up at them
+  if (!hit) return lookUp(); // open sky
   const p = state.pos, flat = (x, z) => Math.hypot(x - p.x, z - p.z), v = new THREE.Vector3();
   if (hit.kind === "self") return squeak();
   if (hit.kind === "tree") {
@@ -3680,7 +3727,7 @@ function openHelp() {
     ...group("Touching", [["E", "touch what glints (the bottom-right prompt): trees, creatures, shrines, the water you stand in"], ["Enter", "say something to mutuals nearby"], ["P", "a picture of this moment, to share"], ["Esc", "lift a spell, or wake from a dream"], ["I", "more on the HUD (top left; or tap it)"], ["M", "sound on or off"]]),
     ...group("On a phone", [["Drag", "move and turn"], ["Tap", "go there; close enough, it answers"], ["Pinch", "the camera nearer or farther"], ["✦", "touch what glints"], ["▲ ▼", "show when they do something, and say what (jump, fly, climb; crouch, dive, step off, let go)"], ["☰", "the menus; a dot means something new came"], ["Tilt to steer (in ☰)", "tip the phone to turn, away to go, toward you to slow; a shake squeaks"]]),
     ...group("A controller", [["Left stick", "move and turn"], ["Right stick", "turn; up or down, the camera nearer or farther (or LB · RB)"], ["A", "jump; with Wings, take off and climb; in a ley node's ring, set off"], ["B", "crouch; flying, go down; on a highway, step off; in a ring, let go"], ["X · Y", "touch what glints · take a picture"], ["D-pad", "moves like the left stick (in a ley node's ring: left and right choose, up sets off)"], ["Start", "into the menus (again to leave): the D-pad walks them, A presses, B closes"], ["Back", "Esc"]]),
-    ...group("The dream", [["Shrines", "columns of light: touch one awake for a minute's spell, and again while it holds to enter its dream"], ["Dreams", "gather three lights for a gem"], ["RHIZOME ▾", "set gems; linked ones wake boosts and powers (Wings: flight)"], ["BAG ▾", "what you carry and wear (the prism shows the gold highways: ride one from a ley node's stones)"], ["ATLAS ▾", "a map of where you've been (the rest is cloud): tap a place you found to go back"], ["Waymarks", "river stones with a blue light, up each river from near the sea: read one for the way to the next, touch it again and the water carries you; the last wakes the spring at the source (its stone is the river's own)"], ["River compass", "worn, the HUD's arrow points up the river you're in, to its next waymark"], ["Rivers and lakes", "real ones (Natural Earth's), drawn as water; wade into one and you're told its name"], ["The aurora", "near the magnetic poles on dark, clear nights: tap the open sky to look up at it"], ["Your creature's name ▾", "change how it looks (its stats, with a moonseed)"], ["BLUESKY ▾", "sign in: your mutuals, their cairns, pigeons"]]),
+    ...group("The dream", [["Shrines", "columns of light: touch one awake for a minute's spell, and again while it holds to enter its dream"], ["Dreams", "gather three lights for a gem"], ["RHIZOME ▾", "set gems; linked ones wake boosts and powers (Wings: flight)"], ["BAG ▾", "what you carry and wear (the prism shows the gold highways: ride one from a ley node's stones)"], ["ATLAS ▾", "a map of where you've been (the rest is cloud): tap a place you found to go back"], ["Waymarks", "river stones with a blue light, up each river from near the sea: read one for the way to the next, touch it again and the water carries you; the last wakes the spring at the source (its stone is the river's own)"], ["River compass", "worn, the HUD's arrow points up the river you're in, to its next waymark"], ["Rivers and lakes", "real ones (Natural Earth's), drawn as water; wade into one and you're told its name"], ["The aurora", "near the magnetic poles on dark, clear nights: tap the open sky to look up at it"], ["Rings", "round the Sun or a bright Moon, from thin ice running ahead of cloud: tap the open sky to look"], ["Your creature's name ▾", "change how it looks (its stats, with a moonseed)"], ["BLUESKY ▾", "sign in: your mutuals, their cairns, pigeons"]]),
     h("details", { class: "credits" }, h("summary", {}, "Credits"), ...credits()),
   ], { trigger: helpBtn, classes: ["help"] });
 }
@@ -3883,7 +3930,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }

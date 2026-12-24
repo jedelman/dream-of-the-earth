@@ -2729,6 +2729,35 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        still lights the valley's facing slopes; the stars don't fade under a full Moon; the globe's night side isn't lit;
        frame rate on a real phone **unverified** (cloud shadows now cost at night what they cost by day). Nothing stored or
        sent; no new data, records, lexicons or scopes.
+   - **Rings round the Moon and the Sun (built 12-24, overnight; `halo.js`, `haloed` in the sky shader, `haloTick` in
+     `main.js`):** for the night of the full Moon, and on Jason's "SO COOL" / "keep going on this!" for the night sky.
+     - **What you see:** a ring 22° out from the Sun, or from a bright Moon on a dark night: sharp and red on its inside
+       edge, gold, then white fading outward, the sky inside it a little darker. Either side, at the light's own height, a
+       bright spot with a tail pointing away: sundogs, and by the Moon moondogs. The Moon's have less colour. The ring is
+       stronger in some parts of the sky than others, clouds pass in front, and it's gone by 9 km up, where the ice is.
+     - **The geometry is worked out, not drawn by eye:** ice (index 1.31) with 60° between its faces bends light by 21.8°
+       at the least, which is the ring. For the dogs a higher Sun's light slants through (Bravais' index), so they stand
+       further outside the ring as it climbs (32° out at 50° up), and past about 61° there are none.
+     - **A ring means weather is coming.** The ice (`iceVeil`) is its own slow field on a 25 m/s jet, thick only where
+       `weather.js` has cloud due in the next 3 to 9 hours. So the old saying holds in the dream, and the log says how
+       long, from the same weather the sky will draw: "There's a ring round the Moon in the south-west, with a bright
+       moondog on either side: its light, bent by ice too thin and high to see. Ice like that runs ahead of the weather:
+       thicker cloud will be over Nyo in about 4 hours." Once a day, and once a night, in a stretch of country.
+     - **How often:** ice enough for a ring, under a sky open enough to see it, about 10% of the time in Norfolk, 8% in
+       Seattle, 14% in London, 18% in Quito, never in the Sahara (3,000 samples each; the Moon's also needs a bright Moon).
+     - **Tap the open sky** and the camera looks up at it, wide enough to hold the whole ring. With the aurora up too, taps
+       take turns, the ring first.
+     - **The stars** are fainter under a bright Moon now (by up to 55%), from the 12-23 list.
+     - **Verified:** 5 tests (`test/halo.test.js`). Headless, clocks set within 24 December: Denali (Moon, moondogs; 11:30,
+       13:00 and 14:45 UTC), the Loire, New Zealand's Alps, and by Kyiv on a Pixel 7 (Sun, sundogs), real taps on the sky
+       on both; no page errors. Shots in `docs/shots/2026-12-24-rings/`.
+     - **My calls, not Jason's:** the strengths, how often, the words, the stars' fading.
+     - **Not true to life, or not done:** the ice goes by the big weather only, not the breezes and mountains, so now and
+       then the cloud passes by (the log says so); no arcs above or below the ring; water doesn't mirror it; frame rate on a
+       real phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
+     - **Found on the way, not fixed:** on a narrow phone the picture is stretched tall by about half (Pixel 7: the Moon is
+       an oval). `resize` in `main.js` draws at least 160 pixels wide and gives the camera that shape, not the screen's.
+       Fixing it would narrow the view on every phone, so it's a question for Jason.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
