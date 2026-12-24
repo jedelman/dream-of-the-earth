@@ -17,6 +17,7 @@ import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BA
 import { R_EARTH } from "./geo.js";
 import { cloudLight, moonTint, SHADOW } from "./moonlight.js";
 import { AURORA_GLSL } from "./auroraglsl.js";
+import { HALO_GLSL, dogsOf } from "./halo.js";
 import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -406,6 +407,7 @@ const fragmentShader = /* glsl */ `
     return auroraBands(acc);
   }
 
+  ${HALO_GLSL}
   vec3 skyColor(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
     float band = floor(pow(h, 0.45) * 7.0) / 7.0; // banded, like an old palette
@@ -455,6 +457,7 @@ const fragmentShader = /* glsl */ `
       vec3 mc = mix(vec3(0.16, 0.14, 0.27), vec3(0.97, 0.95, 1.0) * (1.0 - mare), lit);
       c = mix(c, mc, smoothstep(1.0, 0.95, r) * uMoonUp);
     }
+    c = haloed(c, d); // rings and dogs, in the ice above the weather (halo.js)
     return c + aurora(d); // in front of the Moon: it's only 100 km up
   }
 
@@ -590,6 +593,7 @@ export function buildSkyShader() {
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
     uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uMist: U(0),
     uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0), uAur: U(new THREE.Vector4(0, -1, 1e4, 1)), uAurK: U(new THREE.Vector2(0, 0)),
+    uHaloDir: U(new THREE.Vector3(0, 1, 0)), uHaloK: U(new THREE.Vector3(0, 0, 0)), uDogs: U([new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)]),
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
     uPlanetCols: U([0xb9b4d6, 0xfff1c4, 0xff5a3c, 0xe8b886, 0xf3dc8a, 0x8ff3ff, 0x4f6dff, 0xc98bb3].map((h) => new THREE.Color(h))),
@@ -616,15 +620,24 @@ export function buildSkyShader() {
     /**
      * frame: the world frame; sun: { altitude, dir }; day 0..1; fog: { near, far, color (linear) };
      * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1);
-     * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null.
+     * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null;
+     * halo: the ring round the Sun or the Moon ({ by, ring, dogs }, eased, from halo.js), or null.
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null, halo = null }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
         uniforms.uMoonUp.value = sky.moon.y > -0.07 ? 1 : 0;
         sky.planets.forEach((p, i) => uniforms.uPlanets.value[i].set(p.x, p.y, p.z, p.y > -0.05 ? 0.4 + 0.6 * (1 - day) : 0));
       }
+      // The ring and its dogs: gone as the camera climbs through the ice itself (about 9 km up), and never under water.
+      const ringDir = halo?.by === "sun" ? sun.dir : sky?.moon, high = 1 - Math.min(1, Math.max(0, (camera.position.y - 7000) / 2000));
+      if (halo?.by && ringDir && !underwater && high > 0) {
+        const dogs = dogsOf(ringDir);
+        uniforms.uHaloDir.value.copy(ringDir);
+        uniforms.uHaloK.value.set(halo.ring * high, dogs ? halo.dogs * high : 0, halo.by === "sun" ? 1 : 0.55);
+        dogs?.forEach((d, i) => uniforms.uDogs.value[i].copy(d));
+      } else uniforms.uHaloK.value.set(0, 0, 0);
       const { zenith, horizon } = skyColors(sun.altitude);
       uniforms.uZenith.value.copy(zenith); // the dream's palette, shown as-is
       uniforms.uHorizon.value.copy(horizon);
@@ -633,7 +646,7 @@ export function buildSkyShader() {
       uniforms.uFogFar.value = fog.far;
       uniforms.uSunDir.value.copy(sun.dir);
       uniforms.uSunUp.value = sun.altitude > -3 ? 1 : 0;
-      uniforms.uStars.value = Math.min(1, Math.max(0, (-sun.altitude - 4) / 8));
+      uniforms.uStars.value = Math.min(1, Math.max(0, (-sun.altitude - 4) / 8)) * (1 - 0.55 * (moonlight?.aloft ?? 0)); // fewer to see under a bright Moon
       // Cloud light: white by day, gold at the ends of it, dim violet at night.
       const gold = 1 - Math.min(1, Math.max(0, (sun.altitude - 2) / 14));
       uniforms.uSunCol.value.setRGB(1, 0.97 - 0.35 * gold, 0.95 - 0.55 * gold).multiplyScalar(0.12 + 0.95 * day);
