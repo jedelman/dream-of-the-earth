@@ -252,9 +252,10 @@ function ringMesh(MAX) {
 /**
  * terrain: heights. lake(x, z) -> { name, top (its surface), floor (its dream bed) } or null: lake fish live there.
  * river(x, z, margin) -> { name, width, top, across, flow } or null (inlandwater's riverNear): river fish live there.
+ * toSea({ lat, lon }): whether the rivers there run to the open sea; the salmon run comes only up those (12-25).
  * Returns { group, update(t, clock, me), near, all, touch, counts }.
  */
-export function buildFish(frame, terrain, warmth = () => null, lake = () => null, river = () => null) {
+export function buildFish(frame, terrain, warmth = () => null, lake = () => null, river = () => null, toSea = () => true) {
   const group = new THREE.Group();
   const F = fishMesh(), K = kelpMesh(), C = Object.fromEntries(CORAL_FORMS.map((f) => [f, coralMesh(f)]));
   const R = fishMesh(MAX_REEF_FISH, "-reeffish"), A = anemoneMesh();
@@ -360,9 +361,10 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
   // River fish: homes well inside a river's water (not a lake's, not where it meets the sea), clear of its banks; in the
   // salmon run's season (12-08), more of them, and most of them salmon.
   let riverAt = null, runNow = 0;
+  const runAt = (ll, clock) => { const k = runStrength(ll.lat, clock); return k > 0 && !toSea(ll) ? 0 : k; };
   function settleRiver(ll, clock) {
     riverAt = ll;
-    runNow = runStrength(ll.lat, clock);
+    runNow = runAt(ll, clock);
     leapers = riverFishHomes(ll.lat, ll.lon, (c) => {
       const p = frame.toLocal(c.lat, c.lon);
       if (lake(p.x, p.z) || terrain.heightAt(p.x, p.z) <= 1) return null;
@@ -400,7 +402,7 @@ export function buildFish(frame, terrain, warmth = () => null, lake = () => null
      */
     update(t, clock, me) {
       if (!centre || Math.hypot(me.x - centre.x, me.z - centre.z) > REGROW_M) settle(me.x, me.z, clock);
-      else if (riverAt && Math.abs(runStrength(riverAt.lat, clock) - runNow) > 0.08) settleRiver(riverAt, clock); // the run comes and goes with the days
+      else if (riverAt && Math.abs(runAt(riverAt, clock) - runNow) > 0.08) settleRiver(riverAt, clock); // the run comes and goes with the days
       kelpUniforms.uKelpT.value = clock % 10000;
       kelpUniforms.uKelpMe.value.set(me.x, me.y, me.z);
       coralUniforms.uCoralT.value = clock % 10000;

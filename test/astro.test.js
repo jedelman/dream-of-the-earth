@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planetEcliptic, moonEcliptic, PLANETS, skyClock, zodiac, horizontal, sunLongitude } from "../web/js/astro.js";
+import { planetEcliptic, moonEcliptic, PLANETS, skyClock, zodiac, horizontal, sunLongitude, sublunarPoint } from "../web/js/astro.js";
 import { sunPosition } from "../web/js/sun.js";
 
 // Geocentric ecliptic longitude and latitude of date (degrees), from JPL Horizons (QUANTITIES=31), fetched 2026-11-09.
@@ -41,4 +41,12 @@ test("altitude and azimuth agree with the sun's own reckoning", () => {
   const t = Date.parse("2026-11-09T15:00:00Z") / 1000, lat = 36.85, lon = -76.29;
   const mine = horizontal({ lon: sunLongitude(t), lat: 0 }, t, lat, lon), theirs = sunPosition(new Date(t * 1000), lat, lon);
   assert.ok(Math.abs(mine.altitude - theirs.altitude) < 0.1 && dLon(mine.azimuth, theirs.azimuth) < 0.2, JSON.stringify({ mine, theirs }));
+});
+
+test("where the Moon is overhead: straight up there, by the sky's own reckoning, and within its yearly reach", () => {
+  for (const at of ["2026-12-25T09:00:00Z", "2026-11-09T12:00:00Z", "2031-03-20T06:00:00Z"]) {
+    const t = Date.parse(at) / 1000, p = sublunarPoint(t);
+    assert.ok(p.lon >= -180 && p.lon < 180 && Math.abs(p.lat) < 29);
+    assert.ok(horizontal(moonEcliptic(t), t, p.lat, p.lon).altitude > 89.99, at);
+  }
 });

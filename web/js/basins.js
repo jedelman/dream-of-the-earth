@@ -90,6 +90,17 @@ export function areaText(km2) {
   return km2 >= 1e6 ? `${(km2 / 1e6).toFixed(1).replace(/\.0$/, "")} million km²` : `${Math.round(km2 / 1000) * 1000}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " km²";
 }
 
+// The Caspian, which is a lake, though its rivers (the Volga, the Ural) are said to reach the sea: south, north, west, east.
+const CASPIAN = [36, 50.5, 45.5, 55];
+/** Whether a basin's rivers run to the open sea, so a salmon could come up them (12-25). Too small to name (null): yes,
+ *  since nearly all of those are coasts. */
+export function toOpenSea(b) {
+  if (!b) return true;
+  if (b.kind === "lake" || b.kind === "hollow") return false;
+  const [la, lo] = b.mouth;
+  return !(la > CASPIAN[0] && la < CASPIAN[1] && lo > CASPIAN[2] && lo < CASPIAN[3]);
+}
+
 /** Where a basin's water goes, in a few words. */
 export function endsText(b) {
   if (b.kind === "lake") return `ends in ${b.lake}`;

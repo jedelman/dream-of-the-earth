@@ -644,7 +644,8 @@ const RIVER_LOOKS = {
 // fish, leaping more often and higher, every one of them upstream, in their spawning red. How strong the run is comes
 // from the date alone (a smooth rise and fall over `days` from day-of-year `start`, strongest at `peak` of the way), so
 // everyone by a river sees the same run. A simplification, from memory (unverified): real runs differ by species and
-// river (Pacific salmon from summer, Atlantic salmon spawning into winter), and not every northern river has one.
+// river (Pacific salmon from summer, Atlantic salmon spawning into winter), and not every northern river has one. Since 12-25
+// only rivers that reach the open sea do (basins.js's toOpenSea): not the Volga, nor any that ends in a lake or a desert.
 // minLat: degrees north; start: day of the year it begins (18 Aug); days: how long it lasts; chance: of a river cell
 // holding a fish at the run's height (RIVER_FISH.chance otherwise); share: of the river's own fish that are salmon at
 // the height; period: seconds between a salmon's leaps; spread: radians either side of straight upstream; big: a

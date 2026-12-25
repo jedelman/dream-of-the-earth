@@ -1,7 +1,8 @@
 // The whole Earth, for when you zoom far enough out: a faceted low-poly globe
 // coloured and lifted by real elevation (relief exaggerated so it reads at this
 // scale), the ley grid wrapped around it in gold, an atmosphere glow, the real
-// sun on the day side, and a sparkle where you are.
+// sun on the day side, the real Moon on the night side (12-25), and a sparkle
+// where you are.
 import * as THREE from "three";
 import { fetchDecoded, groundColor } from "./terrain.js";
 import { ensureKoppen } from "./koppen.js";
@@ -10,6 +11,8 @@ import { network, greatCircle } from "./ley.js";
 import { subsolarPoint } from "./sun.js";
 import { mulberry32 } from "./rng.js";
 import { ovalRing, kpAt } from "./aurora.js";
+import { sublunarPoint, skyClock } from "./astro.js";
+import { MOONLIGHT, MOON_GLOBE, moonOnGlobe, moonFromOrbit } from "./moonlight.js";
 
 const RELIEF = 25; // vertical exaggeration
 const Z = 2; // 4×4 tiles: the whole world at ~39 km a pixel
@@ -39,7 +42,33 @@ export function buildGlobe() {
   const camera = new THREE.PerspectiveCamera(50, 1, 5000, 2e8);
   camera.up.set(0, 0, 1); // north up (the globe uses z toward the north pole)
   const sun = new THREE.DirectionalLight(0xfff3dc, 2.4);
-  scene.add(sun, new THREE.AmbientLight(0x5a4a8a, 0.35));
+  // The Moon (12-25): its light on the night side, by its phase, and itself, hung in space the way it really is. It's 8°
+  // across, as in the dream's sky; a real ball lit from where the Sun is, so its phase comes out right by itself.
+  const moonLight = new THREE.DirectionalLight(new THREE.Color().setRGB(...MOONLIGHT.blue), 0);
+  const MOON_AT = 8e7, moonUni = { uSun: { value: new THREE.Vector3(1, 0, 0) } };
+  const moonBall = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(MOON_AT * Math.tan((4 * Math.PI) / 180), 6),
+    new THREE.ShaderMaterial({
+      uniforms: moonUni,
+      vertexShader: "varying vec3 vN; void main() { vN = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSun; varying vec3 vN;
+        void main() {
+          vec3 n = normalize(vN);
+          float day = floor(smoothstep(-0.04, 0.3, dot(n, uSun)) * 4.0 + 0.5) / 4.0; // banded, like the rest
+          float seas = smoothstep(0.1, 0.35, sin(n.x * 5.0 + 1.7) * sin(n.y * 4.0 + 0.6) + 0.5 * sin(n.z * 7.0 + n.x * 3.0));
+          gl_FragColor = vec4(mix(vec3(0.05, 0.05, 0.1), vec3(0.95, 0.93, 0.86) * (1.0 - 0.28 * seas), day), 1.0);
+          #include <colorspace_fragment>
+        }`,
+      depthTest: false, depthWrite: false, // after the stars, before the Earth, which covers it
+    }),
+  );
+  moonBall.renderOrder = -1;
+  moonBall.frustumCulled = false;
+  scene.add(sun, moonLight, moonBall, new THREE.AmbientLight(0x5a4a8a, 0.35));
+  const glint = { uMoon: { value: new THREE.Vector3(1, 0, 0) }, uSunAt: { value: new THREE.Vector3(1, 0, 0) }, uPool: { value: 0 } };
+  let moonOn = true, heightOf = null;
+  const moonState = { light: 0, pool: false, lit: 0, waxing: true, under: { lat: 0, lon: 0 }, inView: false }, moonClock = { at: -Infinity };
 
   // Stars.
   const rand = mulberry32(11);
@@ -50,7 +79,9 @@ export function buildGlobe() {
   }
   const sg = new THREE.BufferGeometry();
   sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
-  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xfff6dd, size: 1.5, sizeAttenuation: false })));
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xfff6dd, size: 1.5, sizeAttenuation: false }));
+  stars.renderOrder = -2;
+  scene.add(stars);
 
   // The ley grid, a little above the surface: one set of lines per class,
   // brighter for the rarer ones. From far out only the two rarest show, so the
@@ -78,7 +109,7 @@ export function buildGlobe() {
   const atmo = new THREE.Mesh(
     new THREE.SphereGeometry(R_EARTH * 1.035, 48, 24),
     new THREE.ShaderMaterial({
-      uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) } },
+      uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) } }, // uMoon: the way to it, and how bright
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
@@ -88,13 +119,13 @@ export function buildGlobe() {
         }`,
       fragmentShader: /* glsl */ `
         #include <logdepthbuf_pars_fragment>
-        uniform vec3 uSun; varying vec3 vN; varying vec3 vW;
+        uniform vec3 uSun; uniform vec4 uMoon; varying vec3 vN; varying vec3 vW;
         void main() {
           #include <logdepthbuf_fragment>
           vec3 v = normalize(cameraPosition - vW);
           float rim = pow(1.0 - abs(dot(vN, v)), 3.0);
           float day = 0.25 + 0.75 * smoothstep(-0.25, 0.4, dot(vN, uSun));
-          gl_FragColor = vec4(mix(vec3(0.5, 0.3, 1.0), vec3(1.0, 0.5, 0.72), day) * rim * day * 0.9, rim * day);
+          gl_FragColor = vec4(mix(vec3(0.5, 0.3, 1.0), vec3(1.0, 0.5, 0.72), day) * rim * day * 0.9 + vec3(0.25, 0.42, 0.8) * rim * uMoon.w * 0.4 * smoothstep(-0.1, 0.5, dot(vN, uMoon.xyz)) * (1.0 - smoothstep(-0.25, 0.1, dot(vN, uSun))), rim * day);
         }`,
       side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }),
@@ -227,11 +258,12 @@ export function buildGlobe() {
     if (loading) return loading;
     // The whole climate map (72 small tiles) for the biomes.
     const allTiles = Promise.all([-75, -45, -15, 15, 45, 75].flatMap((la) => [-165, -135, -105, -75, -45, -15, 15, 45, 75, 105, 135, 165].map((lo) => ensureKoppen(la, lo, 1))));
-    loading = Promise.all([worldHeights(), allTiles]).then(([heightOf]) => {
+    loading = Promise.all([worldHeights(), allTiles]).then(([heights]) => {
+      heightOf = heights;
       // Detail subdivides each of the 20 faces linearly: (31 + 1)² × 20 = 20,480 facets.
       const geo = new THREE.IcosahedronGeometry(R_EARTH, 31);
       const pos = geo.attributes.position;
-      const cols = new Float32Array(pos.count * 3);
+      const cols = new Float32Array(pos.count * 3), wet = new Float32Array(pos.count);
       const v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i += 3) {
         // One colour per facet, from its centre; each vertex lifted by its own height.
@@ -256,14 +288,59 @@ export function buildGlobe() {
           const lonMean = lon0 + clon.reduce((s, l) => s + (((l - lon0 + 540) % 360) - 180), 0) / 3;
           groundColor(c, clat, ((lonMean + 540) % 360) - 180, ch, 0, steep);
         }
-        for (let k = 0; k < 3; k++) cols.set([c.r, c.g, c.b], (i + k) * 3);
+        for (let k = 0; k < 3; k++) { cols.set([c.r, c.g, c.b], (i + k) * 3); wet[i + k] = ch < 0 ? 1 : 0; }
       }
+      geo.setAttribute("aWet", new THREE.BufferAttribute(wet, 1));
       geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
       geo.computeVertexNormals();
-      earth = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+      // The Moon's light on the sea, seen from orbit: a banded silver pool where the water mirrors it, on the night side.
+      mat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, glint);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aWet; varying float vWet; varying vec3 vAt;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWet = aWet; vAt = position;");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vWet; varying vec3 vAt; uniform vec3 uMoon, uSunAt; uniform float uPool;")
+          .replace("#include <opaque_fragment>", /* glsl */ `
+          if (uPool > 0.003 && vWet > 0.5) {
+            vec3 n = normalize(vAt), h = normalize(normalize(cameraPosition - vAt) + uMoon);
+            float k = pow(max(0.0, dot(n, h)), ${(MOON_GLOBE.tight * 4).toFixed(1)}) * smoothstep(0.0, 0.1, dot(n, uMoon)) * smoothstep(-0.05, -0.25, dot(n, uSunAt));
+            vec3 cell = floor(n * 90.0); // patches of sea ~70 km across, some catching more of it than others: glitter, not a disc
+            float catches = fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.55);
+            outgoingLight += vec3(${MOONLIGHT.high.map((v) => v.toFixed(3)).join(", ")}) * uPool * floor(k * (0.55 + 0.9 * catches) * 5.0 + 0.5) / 5.0;
+          }
+          #include <opaque_fragment>`);
+      };
+      earth = new THREE.Mesh(geo, mat);
       scene.add(earth);
     });
     return loading;
+  }
+
+  const eyeAt = [0, 0, 0], inView = new THREE.Vector3();
+  function updateMoon(unix, sv) {
+    if (Math.abs(unix - moonClock.at) > 5) {
+      const c = skyClock(unix), under = sublunarPoint(unix);
+      Object.assign(moonClock, { at: unix, v: latLonToVec(under.lat, under.lon) });
+      Object.assign(moonState, { lit: c.moonLit, waxing: c.waxing, under });
+    }
+    const mv = moonClock.v, on = moonOn ? moonOnGlobe(moonState.lit) : 0;
+    moonLight.position.set(mv[0] * 1e8, mv[1] * 1e8, mv[2] * 1e8);
+    moonLight.intensity = MOON_GLOBE.land * on;
+    atmo.material.uniforms.uMoon.value.set(...mv, on);
+    glint.uMoon.value.set(...mv);
+    glint.uSunAt.value.set(...sv);
+    glint.uPool.value = MOON_GLOBE.pool * on;
+    moonUni.uSun.value.set(...sv);
+    moonBall.visible = moonOn;
+    moonBall.position.set(...mv).multiplyScalar(MOON_AT).add(camera.position); // far away: the same way from wherever you look
+    camera.updateMatrixWorld();
+    camera.position.toArray(eyeAt);
+    const sea = (n) => { if (!heightOf) return false; const ll = vecToLatLon(n); return heightOf(ll.lat, ll.lon) < 0; };
+    Object.assign(moonState, moonFromOrbit({ eye: eyeAt.map((v) => v / R_EARTH), moon: mv, sun: sv, lit: moonOn ? moonState.lit : 0, sea }));
+    inView.copy(moonBall.position).project(camera);
+    // In the picture, and not behind the Earth.
+    const c = eyeAt.reduce((s, v, i) => s + v * mv[i], 0), clear = c > 0 || Math.hypot(...eyeAt.map((v, i) => v - c * mv[i])) > R_EARTH;
+    moonState.inView = moonOn && clear && inView.z < 1 && Math.abs(inView.x) < 1 && Math.abs(inView.y) < 1;
   }
 
   /** ll: where you are; heading: east/north unit; altitude: metres above the surface; date; aspect. */
@@ -308,7 +385,8 @@ export function buildGlobe() {
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     updateRing(date.getTime() / 1000, s, t);
+    updateMoon(date.getTime() / 1000, sv);
   }
 
-  return { scene, camera, update, load, setMarks, setFlock, setShrines, pick, /** The aurora's rings as seen now: { kp, north, south } (the brightest part of each on the side facing you, 0..1). */ aurora: () => ({ kp: ringState.kp, north: ringState.north, south: ringState.south }), showLey: (on) => { leyOn = !!on; } };
+  return { scene, camera, update, load, setMarks, setFlock, setShrines, pick, /** The aurora's rings as seen now: { kp, north, south } (the brightest part of each on the side facing you, 0..1). */ aurora: () => ({ kp: ringState.kp, north: ringState.north, south: ringState.south }), showLey: (on) => { leyOn = !!on; }, /** The Moon as it lights the globe now: { light, pool, lit, waxing, under, inView }. */ moon: () => ({ ...moonState, ready: !!earth }), moonOn: (on) => { moonOn = !!on; } };
 }
