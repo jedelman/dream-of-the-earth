@@ -849,8 +849,8 @@ nothing under the surface but the seabed. (`fishlife.js`, pure and tested; `fish
   silver, on its way upstream."). As the days pass the river's fish are chosen again whenever the run's strength has
   moved by 0.08, so the run comes and goes on a long session too. Nothing stored or sent; no new data, records,
   lexicons or scopes. **Simplified, from memory (unverified):** real runs differ by species and river (Pacific salmon
-  from midsummer, Atlantic salmon spawning into winter); every river north of 45° gets one, which overstates it (a river
-  that drains to an inland sea, like the Volga, or one that's dammed, has no run of sea-going salmon); the south has
+  from midsummer, Atlantic salmon spawning into winter); every river north of 45° got one, which overstated it (a river
+  that drains to an inland sea, like the Volga, or one that's dammed, has no run of sea-going salmon; the first is put right since 12-25, below); the south has
   none (its salmon runs, in Patagonia and New Zealand, are introduced fish, so it was left out). Tests: 1 (the season and
   its smoothness, north only, more fish and most of them salmon, the same for everyone, the river's own fish keep their
   places, straight upstream and often, bigger, never in still water, the lines). Headless (desktop and Pixel 7) on the
@@ -902,8 +902,12 @@ nothing under the surface but the seabed. (`fishlife.js`, pure and tested; `fish
   damselfish patches within 160 m), 18 m down by a staghorn with three damselfish: nipping after 2 s, seen off at ~10 m,
   home; no page errors. `__dream.reefHomes()` gains `defends`, `defend` (0..1) and `nipping`; `counts` gains `defending`.
   At the game's pixel scale the fish are a few pixels; the nips show as flecks (`docs/shots/2026-12-11-damselfish/`).
-- **Next, maybe:** the run only in rivers that reach
-  the open sea (the basins already know their mouths); bears and eagles at the run.
+- **The run only from the open sea (12-25, overnight; `toOpenSea` in `basins.js`).** Salmon no longer run in rivers whose
+  basin ends in a lake or a desert, nor in those of the Caspian, which is a lake (the Volga, the Ural). Basins too small to
+  name still have one, being nearly all coasts. Dams aren't known. Tests: 1. Headless with the page's clock at 1 October
+  2026: 35 salmon on the Rhine at Cologne as before; on the Volga the run's strength is 0, where `main` had 1 (none of the
+  Volga spots tried had river fish near, so that's the number, not seen fish).
+- **Next, maybe:** bears and eagles at the run.
 
 ## Avatars (completely unhinged, 256 triangles)
 - **An avatar is a body graph:** a tree of low-poly primitives (icosphere, cone, box, prism) joined at sockets,
@@ -2675,8 +2679,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        Lake Victoria's terrain lying below its level (11-22).
      - **Fixed 12-22:** the night water was still a lit teal (0.3 is in linear light, which looks like 0.58), and the
        lake-bed waking above. Both are under "The Moon on the water", below.
-     - **Next, maybe:** the lights' colour on snow seen from afar; spider lightning (built 12-21); the salmon run only in rivers
-       that reach the sea.
+     - **Next, maybe:** the lights' colour on snow seen from afar; spider lightning (built 12-21).
    - **The Moon on the water (built 12-22, overnight; `moonlight.js`, `moonglsl.js`, `moonTick` in `main.js`):** from the
      12-21 log's "Lake Victoria's water looked bright teal at 03:10 … worth a look", in a week with a full Moon (24
      December), and on Jason's "SO COOL" / "keep going on this!" for the night sky.
@@ -2726,7 +2729,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        overcast, the Sahara with a low Moon, woods inland of Norfolk on a Pixel 7. By day and at new moon the picture is
        identical, pixel for pixel. No page errors. Shots in `docs/shots/2026-12-23-moonlit-land/`.
      - **Not true to life, or not done:** hills and trees cast no shadows (nor do they by day); a low Moon behind a ridge
-       still lights the valley's facing slopes; the stars don't fade under a full Moon; the globe's night side isn't lit;
+       still lights the valley's facing slopes; the stars don't fade under a full Moon; the globe's night side isn't lit (it is since 12-25, below);
        frame rate on a real phone **unverified** (cloud shadows now cost at night what they cost by day). Nothing stored or
        sent; no new data, records, lexicons or scopes.
    - **Rings round the Moon and the Sun (built 12-24, overnight; `halo.js`, `haloed` in the sky shader, `haloTick` in
@@ -2758,6 +2761,26 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Found on the way, not fixed:** on a narrow phone the picture is stretched tall by about half (Pixel 7: the Moon is
        an oval). `resize` in `main.js` draws at least 160 pixels wide and gives the camera that shape, not the screen's.
        Fixing it would narrow the view on every phone, so it's a question for Jason.
+   - **The Moon from orbit (built 12-25, overnight; `sublunarPoint` in `astro.js`, `moonFromOrbit`, `moonGlobeLine` in
+     `moonlight.js`, `updateMoon` in `globe.js`, `moonGlobeTick` in `main.js`):** the 12-22 to 12-24 nights' "the globe's
+     night side by moonlight", the night after the full Moon, and on Jason's "SO COOL" / "keep going on this!". From the
+     soaring eye or the high view, the night side was nearly black whatever the Moon.
+     - **The night side** lies blue under the real Moon, by its phase and where it really stands. The rim of air on that side
+       takes a little of it.
+     - **A silver pool on the sea** where the water mirrors the Moon at you, broken into patches of glitter. It moves as you
+       and the Moon do, and stops at the coasts.
+     - **The Moon itself** hangs in space where it is, 8° across as in the dream's sky, a ball lit from where the Sun is, so
+       its phase comes out by itself. You see it past the Earth's edge when it's round the other side from you (around
+       midday at full Moon). The way to it is taken from the Earth's middle.
+     - **Said once a night,** when the dark side you're over is lit: "The full Moon stands over 24° north, 115° west, and from
+       up here the night side lies blue under it, with its light in a silver pool on the sea."
+     - **My calls, not Jason's:** the strengths (`MOON_GLOBE`), the Moon's size and its made-up grey seas, the words.
+     - **Verified:** 4 tests (`test/moonlight.test.js`, `test/astro.test.js`: overhead means overhead; the pool lies where
+       light in equals light out). Headless on 25 December: from over Hawaii (desktop, and with the moonlight off), Baja
+       (Pixel 7) and Mozambique (the Moon beside the Earth); no page errors. Shots in `docs/shots/2026-12-25-moon-from-orbit/`.
+     - **Not true to life, or not done:** a full Moon is a third as strong as the Sun here; there are no clouds on the globe;
+       the Sun has no pool of its own; frame rate on a real phone **unverified**. Nothing stored or sent; no new data,
+       records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,

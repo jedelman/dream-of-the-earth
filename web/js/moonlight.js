@@ -92,3 +92,36 @@ export function moonLandLine({ lit, waxing, dir, cover = 0 }) {
   const where = dir.y > 0.94 ? "almost overhead" : `${dir.y < 0.2 ? "low " : dir.y > 0.7 ? "high " : ""}in the ${moonWay(dir)}`;
   return `${moonName(lit, waxing)} is ${where}, and the land lies ${dir.y < 0.2 ? "dim and amber" : "blue and silver"} under it${cover > 0.15 && cover < 0.6 ? ", with the shadows of the clouds sliding over it" : ""}.`;
 }
+
+// ---- From orbit (12-25) ----
+/** On the globe: how strong a full Moon's light is on the night side (the Sun's there is 2.4), how bright the pool of it
+ *  on the sea is, and how spread that pool (the cosine's power: higher is smaller). */
+export const MOON_GLOBE = { land: 0.8, pool: 0.6, tight: 26 };
+/** The Moon's light on the night side, 0..1, by how much of it is lit. */
+export const moonOnGlobe = (lit) => phaseLight(lit);
+
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/**
+ * What the Moon does to the globe as you see it: { light (how strongly it lights the night there, 0..1), pool (whether
+ * its light's pool on the sea is on the side facing you, in the dark) }. eye: the camera (Earth radii from the middle,
+ * [x, y, z]); moon, sun: unit vectors from the Earth's middle; lit: how much of the Moon is lit; sea: (unit vector) =>
+ * whether it's sea there.
+ */
+export function moonFromOrbit({ eye, moon, sun, lit, sea = () => true }) {
+  const up = Math.hypot(...eye), at = eye.map((v) => v / up), dark = smoothstep(0, -0.2, dot3(at, sun));
+  const light = moonOnGlobe(lit) * dark * smoothstep(0, 0.35, dot3(at, moon));
+  // The pool is where the ground's up leans halfway between the eye and the Moon; the eye's near, so close in on it.
+  let n = at;
+  for (let k = 0; k < 24; k++) {
+    const e = eye.map((v, i) => v - n[i]), el = Math.hypot(...e), h = e.map((v, i) => v / el + moon[i]), hl = Math.hypot(...h) || 1;
+    const m = h.map((v, i) => 0.5 * (v / hl) + 0.5 * n[i]), ml = Math.hypot(...m) || 1;
+    n = m.map((v) => v / ml);
+  }
+  const seen = dot3(n, eye) > 1.02 && dot3(n, moon) > 0.05 && dot3(n, sun) < -0.12;
+  return { light, pool: light > 0.2 && seen && !!sea(n) };
+}
+const degrees = (v, pos, neg) => { const d = Math.round(Math.abs(v)); return d ? `${d}° ${v > 0 ? pos : neg}` : "0°"; };
+/** Said once a night from orbit. under: where the Moon is overhead { lat, lon }; pool: its light is on a sea you can see. */
+export function moonGlobeLine({ lit, waxing, under, pool }) {
+  return `${moonName(lit, waxing)} stands over ${degrees(under.lat, "north", "south")}, ${degrees(under.lon, "east", "west")}, and from up here the night side lies blue under it${pool ? ", with its light in a silver pool on the sea" : ""}.`;
+}

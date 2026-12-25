@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { basinCell, basinId, areaText, endsText, knowLine, useBasins, basinByKey } from "../web/js/basins.js";
+import { basinCell, basinId, areaText, endsText, toOpenSea, knowLine, useBasins, basinByKey } from "../web/js/basins.js";
 import { makeAtlasRecord, parseAtlasRecord, mergeBeen, atlasKey } from "../web/js/atlas-record.js";
 import { readPng } from "./png.js";
 
@@ -102,4 +102,12 @@ test("the basins you know go in your atlas, round-trip, and merge across devices
   assert.deepEqual(parseAtlasRecord({ shrines: [] }).basins, {}); // an atlas from before basins
   assert.deepEqual(mergeBeen(been.basins, { "amazon-river": 1793000000, "nile-river": 1796000000 }), { "lake-chad": 1795000000, "amazon-river": 1793000000, "nile-river": 1796000000 });
   assert.notEqual(atlasKey({}, been), atlasKey({}, { ...been, basins: {} }));
+});
+
+test("the open sea: salmon come up the Rhine and the Yukon, not the Volga or the Ural, nor where a river ends in a lake or a desert", () => {
+  const by = (key) => { const b = list.basins.find((x) => x.key === key); assert.ok(b, key); return b; };
+  for (const k of ["rhine-river", "yukon-river"]) assert.equal(toOpenSea(by(k)), true, k);
+  for (const k of ["volga-river", "ural-river", "uvs-nuur", "hollow-by-borzya"]) assert.equal(toOpenSea(by(k)), false, k);
+  assert.equal(toOpenSea(null), true); // a small coast
+  for (const b of list.basins) if (b.kind === "coast") assert.equal(toOpenSea(b), true, b.key);
 });

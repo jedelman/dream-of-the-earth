@@ -20,7 +20,8 @@ angle on a tree you shook, and a slow orbit when you sit still. The design is in
 [`docs/design.md`](docs/design.md).
 
 **Zoom:** the mouse wheel, +/−, or a pinch takes the camera from just behind you out to the whole planet: hills,
-ranges, coastlines, then a low-poly globe wrapped in the golden ley grid, with you as a sparkle on it.
+ranges, coastlines, then a low-poly globe wrapped in the golden ley grid, with you as a sparkle on it. At night the
+real Moon lights its dark side and lays a silver pool on the sea; look past the Earth's edge and the Moon hangs there itself.
 
 **Sky and sea:** shader waves with foam and a sparkling sun glint. The sky is one shader: volumetric cumulus that
 tower into storms with rain shafts beneath them, cirrus streaks, a banded sun and stars, ray-marched over the

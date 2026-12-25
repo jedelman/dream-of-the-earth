@@ -92,6 +92,15 @@ export function horizontal({ lon, lat }, t, plat, plon) {
   return { altitude: alt / DEG, azimuth: wrap(az / DEG) };
 }
 
+/** Where the Moon is straight overhead at time t: { lat, lon } (degrees), as sun.js's subsolarPoint is for the Sun. */
+export function sublunarPoint(t) {
+  const { lon, lat } = moonEcliptic(t), eps = (23.439291 - 0.0130042 * centuries(t)) * DEG, L = lon * DEG, B = lat * DEG;
+  const ra = Math.atan2(Math.sin(L) * Math.cos(eps) - Math.tan(B) * Math.sin(eps), Math.cos(L));
+  const dec = Math.asin(Math.sin(B) * Math.cos(eps) + Math.cos(B) * Math.sin(eps) * Math.sin(L));
+  const gmst = 280.46061837 + 360.98564736629 * (t / 86400 + 2440587.5 - 2451545.0);
+  return { lat: dec / DEG, lon: wrap(ra / DEG - gmst + 180) - 180 };
+}
+
 /** Where a longitude falls in the tropical zodiac: { sign (0-11), name, glyph, deg (0-30) }. */
 export function zodiac(lon) {
   const i = Math.floor(wrap(lon) / 30);

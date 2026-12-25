@@ -5,7 +5,7 @@ import { seasonAt, seasonLine, valleyWind, valleyLine, VALLEY_RISE, seaBreeze, l
 import { makeBolts } from "./boltfx.js";
 import { buildFogSheet, updateFogSheet } from "./fogsheet.js";
 import { fogAmount, fogGrow, fogTopAt, fogBelow, fogHere, fogLine, fogNight } from "./valleyfog.js";
-import { moonOnWater, moonOnLand, moonTint, MOONLIGHT, NIGHT_SKY, moonThrough, moonHidden, moonLine, moonLandLine, moonWay } from "./moonlight.js";
+import { moonOnWater, moonOnLand, moonGlobeLine, moonTint, MOONLIGHT, NIGHT_SKY, moonThrough, moonHidden, moonLine, moonLandLine, moonWay } from "./moonlight.js";
 import { setMoonWater } from "./moonglsl.js";
 import { auroraAt, auroraKind, auroraLine, auroraLook, auroraNight, auroraGlow, auroraMirror, ringLine } from "./aurora.js";
 import { setAuroraMirror } from "./auroraglsl.js";
@@ -70,7 +70,7 @@ import { buildFinds, FIND_COLOUR } from "./finds.js";
 import { ensureKoppen, ensureKoppenAll, koppenAt, koppenLoaded } from "./koppen.js";
 import { buildAtlas } from "./atlas.js";
 import { tideNow, tideLine, seaRise } from "./tides.js";
-import { ensureBasins, ensureAllBasins, basinAt, basinTotal, basinByKey, knowLine, areaText, endsText, gridId, basinRows, idOfKey } from "./basins.js";
+import { ensureBasins, ensureAllBasins, basinAt, basinTotal, basinByKey, knowLine, areaText, endsText, toOpenSea, gridId, basinRows, idOfKey } from "./basins.js";
 import { basinOutline, basinBoxes, basinTint, stemRuns } from "./basinmap.js";
 import { firstInventory, moonseedFor, spend, refund, countOf, makeInventoryRecord, parseInventoryRecord, reconcileInventory, nextSeedAt, kitUp, wornOf, wearing, wear, takeOff, ITEMS, WORN_MAX, boostsOf, take, tookHere, receive, hadPigeon, slotGem, unslotGem, portalFor, nextPortalAt } from "./inventory.js";
 import { whenText, lunationOf } from "./moon.js";
@@ -92,7 +92,7 @@ import { buildPlants } from "./plants.js";
 import { buildInsects } from "./insects.js";
 import { buildCritters } from "./critters.js";
 import { buildFish } from "./fish.js";
-import { shoalLine, SCATTER_LINE, coralLine, anemoneLine, HIDE_LINE, trailLine, defendLine, shoalFollowLine, cleanerLine, leapLine, runLine } from "./fishlife.js";
+import { shoalLine, SCATTER_LINE, coralLine, anemoneLine, HIDE_LINE, trailLine, defendLine, shoalFollowLine, cleanerLine, leapLine, runLine, RUN } from "./fishlife.js";
 import { riverAt, nearestOnStem, advance as alongRiver, pointAt, rideLine } from "./riverride.js";
 import { LANDMARKS, landmarkQuery } from "./landmarks.js";
 import { governDetail, median, DETAIL_MIN, DETAIL_MAX } from "./detail.js";
@@ -598,6 +598,18 @@ function auroraRingTick(unix) {
   aur.ringSaid = key;
   logLine(ringLine(s && !n, r.kp, n && s), "sky");
 }
+/** From orbit (12-25): the first time in a night the Moon lights the dark side you're looking at, the log says where it stands. */
+let moonGlobeSaid = "";
+function moonGlobeTick(unix, ll) {
+  const m = globe.moon();
+  window.__dream.moonGlobe = m;
+  window.__dream.moonGlobeOn = globe.moonOn; // for side-by-side checks
+  if (!m.ready || m.light < 0.35) return;
+  const key = `${auroraNight(ll.lon, unix)}`;
+  if (key === moonGlobeSaid) return;
+  moonGlobeSaid = key;
+  logLine(moonGlobeLine(m), "sky");
+}
 /** Whether the lights are up where you are: dark, near enough, and not hidden by cloud. */
 const auroraShows = () => !!aur.now && aur.now.strength > 0.12 && aur.cover < 0.75;
 /** The camera looks up past you toward the lights for a few seconds, the way it looks up at a sky being. */
@@ -1028,8 +1040,10 @@ let world = null, rebuilding = false, worldToken = 0;
 async function buildWorld(lat, lon) {
   const frame = makeFrame(lat, lon);
   const water = ensureWater(lat, lon); // the rivers and lakes, fetched while the terrain loads
+  const drains = lat >= RUN.minLat - 1 ? ensureBasins(lat, lon).catch(() => {}) : null; // where rivers end: salmon come only from the open sea
   const terrain = await buildTerrain(frame, lat, lon);
   await water;
+  await drains;
   const inland = buildInland(frame, terrain);
   terrain.wet = inland.wet; terrain.nearWet = inland.nearWet; // plants, critters and insects keep out of the water
   terrain.lakeAt = inland.lakeAt;
@@ -1040,7 +1054,7 @@ async function buildWorld(lat, lon) {
   const plants = buildPlants(frame, terrain);
   const insects = buildInsects(frame, terrain);
   const critters = buildCritters(frame, terrain, plants, (x, z) => { const l = inland.lakeAt(x, z); return l ? lakeTop(l) : inland.wet(x, z) ? terrain.heightAt(x, z) + 1.2 : null; });
-  const fish = buildFish(frame, terrain, undefined, (x, z) => { const l = inland.lakeAt(x, z); return l ? { name: l.name || "lake", top: lakeTop(l), floor: l.level - LAKE_DEPTH } : null; }, inland.riverNear);
+  const fish = buildFish(frame, terrain, undefined, (x, z) => { const l = inland.lakeAt(x, z); return l ? { name: l.name || "lake", top: lakeTop(l), floor: l.level - LAKE_DEPTH } : null; }, inland.riverNear, (ll) => toOpenSea(basinAt(ll.lat, ll.lon)));
   const shrines = buildShrines(frame, terrain);
   const finds = buildFinds(frame, terrain);
   finds.setTaken((f) => tookHere(inv, f.key, realNow())); // one you've had this moon isn't there for you
@@ -3926,6 +3940,7 @@ function frame() {
     globe.showLey(seesLey());
     globe.update(view.ll, { e: fxg, n: -fzg }, zoom, new Date(unixAt(t) * 1000), camera.aspect, t);
     auroraRingTick(unixAt(t));
+    moonGlobeTick(unixAt(t), view.ll);
     renderer.render(globe.scene, globe.camera);
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye

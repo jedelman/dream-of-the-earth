@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NIGHT_WATER, MOONLIGHT, NIGHT_SKY, SHADOW, phaseLight, moonOnWater, moonOnLand, moonTint, cloudLight, moonLandLine, moonThrough, moonHidden, moonWay, moonLine } from "../web/js/moonlight.js";
+import { NIGHT_WATER, MOONLIGHT, NIGHT_SKY, SHADOW, phaseLight, moonOnWater, moonOnLand, moonTint, cloudLight, moonLandLine, moonThrough, moonHidden, moonWay, moonLine, moonFromOrbit, moonGlobeLine } from "../web/js/moonlight.js";
 
 const night = { y: 0.6, lit: 1, sunAlt: -30, cover: 0 };
 
@@ -99,4 +99,32 @@ test("its colour: amber low, silver high, blue on the land; and the words", () =
   assert.equal(say(0.8, -0.6, 0.4), "The full Moon is high in the west, and the land lies blue and silver under it, with the shadows of the clouds sliding over it.");
   assert.match(say(0.1, 1), /low in the east, and the land lies dim and amber/);
   assert.match(say(0.97, 0.2), /almost overhead/);
+});
+
+const v3 = (lat, lon) => { const a = (lat * Math.PI) / 180, o = (lon * Math.PI) / 180; return [Math.cos(a) * Math.cos(o), Math.cos(a) * Math.sin(o), Math.sin(a)]; };
+const eye = (lat, lon, r = 3) => v3(lat, lon).map((x) => x * r);
+
+test("from orbit: a full Moon lights the night side you're over, and pools on the sea there; by day, at new Moon or with it set, nothing", () => {
+  const full = { eye: eye(0, 20), moon: v3(5, 10), sun: v3(-5, 190), lit: 1 };
+  const m = moonFromOrbit(full);
+  assert.ok(m.light > 0.95 && m.pool);
+  assert.equal(moonFromOrbit({ ...full, sea: () => false }).pool, false);
+  assert.deepEqual(moonFromOrbit({ ...full, lit: 0 }), { light: 0, pool: false });
+  assert.deepEqual(moonFromOrbit({ ...full, eye: eye(0, 190) }), { light: 0, pool: false }); // over the day side
+  assert.deepEqual(moonFromOrbit({ ...full, moon: v3(0, 200), sun: v3(0, 180) }), { light: 0, pool: false }); // the Moon's round the other side
+  assert.ok(moonFromOrbit({ ...full, lit: 0.5 }).light < 0.4);
+});
+
+test("from orbit: the pool lies where the water mirrors the Moon at you, between you and the place it's over", () => {
+  let at;
+  moonFromOrbit({ eye: eye(0, 0, 4), moon: v3(0, 60), sun: v3(0, 200), lit: 1, sea: (n) => { at = n; return true; } });
+  assert.ok(Math.abs(at[2]) < 1e-6);
+  const e = eye(0, 0, 4).map((x, i) => x - at[i]), l = Math.hypot(...e), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  assert.ok(Math.abs(dot(at, e) / l - dot(at, v3(0, 60))) < 1e-3); // in at the angle it goes out
+});
+
+test("from orbit: the words say where the Moon is overhead, and the pool only when there is one", () => {
+  const line = moonGlobeLine({ lit: 0.99, waxing: false, under: { lat: 26.6, lon: -70.2 }, pool: true });
+  assert.equal(line, "The full Moon stands over 27° north, 70° west, and from up here the night side lies blue under it, with its light in a silver pool on the sea.");
+  assert.doesNotMatch(moonGlobeLine({ lit: 0.99, waxing: false, under: { lat: -3, lon: 0.2 }, pool: false }), /pool|0° (north|east)/);
 });
