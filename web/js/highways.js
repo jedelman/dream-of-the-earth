@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import { network, greatCircle, rankScale } from "./ley.js";
 import { latLonToVec, vecToLatLon, DEG } from "./geo.js";
-import { halfWidth, highwayAltitude } from "./ride.js";
+import { halfWidth, highwayAltitude, lineAt } from "./ride.js";
+import { interchanges, ringRadius, strand } from "./interchange.js";
 import { curveUniform, curved, CURVE_GLSL } from "./curvature.js";
 import { pillarGlow } from "./pillars.js";
 
@@ -174,11 +175,29 @@ export function buildHighways(frame, heightAt) {
     pillars.push({ x: l.x, z: l.z, top, node, mat: pillar.material, touchedAt: -Infinity });
   }
 
+  // Interchanges: where a line of one network crosses a line of the other, the two braid into a ring (interchange.js). Two
+  // strands of gold, one paler, wound round each other and slowly turning.
+  const braids = [], strandMat = [0xffa01e, 0xffe29a].map((color) => curved(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }), "-braid"));
+  let strandGeo = null;
+  for (const x of interchanges()) {
+    if (Math.acos(Math.min(1, x.vec[0] * origin[0] + x.vec[1] * origin[1] + x.vec[2] * origin[2])) > maxAngle) continue;
+    strandGeo ??= [0, Math.PI].map((phase) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(strand({ phase }), 3)); return g; });
+    const l = frame.toLocal(x.lat, x.lon), R = ringRadius(lineAt(x.a).cls.rank, lineAt(x.b).cls.rank), braid = new THREE.Group();
+    strandGeo.forEach((geo, k) => { const m = new THREE.Mesh(geo, strandMat[k]); m.frustumCulled = false; m.renderOrder = 2; braid.add(m); });
+    braid.rotation.x = Math.PI / 2; // lying flat in the sky, like a node's ring
+    braid.scale.setScalar(R);
+    braid.position.set(l.x, altAt(l.x, l.z), l.z);
+    group.add(braid);
+    braids.push({ mesh: braid, x: l.x, y: braid.position.y, z: l.z, r: R, lat: x.lat, lon: x.lon });
+  }
+
   // Always additive: light adds to light. Over a bright sky the gold can burn to
   // white, and that's fine (Jason, 11-07: "Blowout is okay, it's retro").
   return {
     group,
     pillars,
+    /** The interchange rings in this world: [{ mesh, x, y, z, r, lat, lon }]. */
+    braids,
     /** Show the thin overview lines (when the camera is high). */
     overview(on) { overview.visible = on; },
     /** A pillar touched from afar flares, then settles (t: the same clock update() gets). */
@@ -186,6 +205,7 @@ export function buildHighways(frame, heightAt) {
     update(t) {
       for (const m of materials) m.uniforms.time.value = t;
       for (const pl of pillars) pl.mat.opacity = pillarGlow(t - pl.touchedAt, PILLAR_REST);
+      for (const b of braids) b.mesh.rotation.z = t * 0.12;
     },
   };
 }

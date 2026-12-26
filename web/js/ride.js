@@ -85,8 +85,11 @@ export function startRide(c) {
   return { line: c.line, t: c.t, dir: c.dir, age: 0, speed: 0, done: false };
 }
 
-/** Advance a ride by dt seconds. Eases in over ~2 s and out over the last stretch. */
-export function advance(ride, dt) {
+/**
+ * Advance a ride by dt seconds. Eases in over ~2 s and out over the last stretch. turnM: metres to a crossing you'll turn
+ * at (interchange.js): it slows into the turn, but never below a sixth of its speed.
+ */
+export function advance(ride, dt, turnM = Infinity) {
   if (!(dt > 0)) return ride; // a step that takes no time goes nowhere (and arrives nowhere)
   const vmax = rideSpeed(ride.line.cls.rank);
   const lengthM = ride.line.arc * R_EARTH;
@@ -94,7 +97,7 @@ export function advance(ride, dt) {
   ride.age += dt;
   const easeIn = Math.min(1, ride.age / 2);
   const easeOut = Math.min(1, remainingM / (vmax * 1.2) + 0.02);
-  ride.speed = vmax * easeIn * easeIn * Math.min(1, easeOut);
+  ride.speed = vmax * easeIn * easeIn * Math.min(1, easeOut, turnM / (vmax * 0.7) + 0.16);
   ride.t += (ride.dir * ride.speed * dt) / lengthM;
   // Arrived only at the far end. A ride out of a node starts exactly at its own end (t 0 or 1), and that's no arrival
   // (11-10: a zero-length step on the frame you boarded used to count as one, and the node you'd left reloaded).
@@ -105,26 +108,6 @@ export function advance(ride, dt) {
 
 export const rideLatLon = (ride) => vecToLatLon(pointOn(ride.line, ride.t));
 export const remainingMeters = (ride) => (ride.dir > 0 ? 1 - ride.t : ride.t) * ride.line.arc * R_EARTH;
-
-/**
- * At a crossing, hop onto the other line: A/D picks the direction on the new
- * line that turns left or right of the current one.
- */
-export function hop(ride, turn) {
-  const { lat, lon } = rideLatLon(ride);
-  const cur = tangentEN(ride.line, ride.t, ride.dir);
-  const wanted = turn < 0 ? { e: -cur.n, n: cur.e } : { e: cur.n, n: -cur.e };
-  const other = linesNear(lat, lon).find((c) => c.line.i !== ride.line.i);
-  if (!other) return null;
-  const tg = tangentEN(other.line, other.t, 1);
-  return startRide({ line: other.line, t: other.t, dir: tg.e * wanted.e + tg.n * wanted.n >= 0 ? 1 : -1 });
-}
-
-/** Lines other than the current one whose ribbon you're inside right now. */
-export function crossings(ride) {
-  const { lat, lon } = rideLatLon(ride);
-  return linesNear(lat, lon).filter((c) => c.line.i !== ride.line.i);
-}
 
 /**
  * The lanes out of a node: every line that ends there, leaving it, clockwise from north. Each { line, t, dir (to

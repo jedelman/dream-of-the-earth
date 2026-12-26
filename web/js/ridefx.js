@@ -3,11 +3,14 @@
 // light you're on, streaks of speed, the sky, and the sea far below.
 import * as THREE from "three";
 import { highwayMaterial } from "./highways.js";
-import { pointOn, halfWidth } from "./ride.js";
+import { pointOn, halfWidth, lineAt } from "./ride.js";
+import { ahead, metersTo, strand } from "./interchange.js";
+import { curved } from "./curvature.js";
 import { vecToLatLon, R_EARTH } from "./geo.js";
 
 export const LEY_ALT = 1500; // metres: the height of ley-space
 const SAMPLES = 90;
+const GATES = 4; // interchanges drawn ahead of you
 const BACK = 20000, AHEAD = 700000; // metres of line drawn behind and ahead
 
 export function buildRideFx() {
@@ -38,8 +41,65 @@ export function buildRideFx() {
   streakHolder.add(streaks);
   group.add(streakHolder);
 
+  // The interchanges ahead: where a line of the other network crosses yours, a braided ring you ride through, with a stretch
+  // of the other highway passing through it. Drawn far bigger than life, since you see each for a second or two. The one
+  // you've chosen to turn at is brighter, and so is the side you'll turn to.
+  const glow = (hex) => curved(new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }), "-interchange");
+  const strandGeo = [0, Math.PI].map((phase) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(strand({ phase, r: 0.1, tube: 0.05 }), 3)); return g; });
+  const ARM = 90000, ARM_N = 10; // metres of the other highway shown on each side
+  const armGeo = new THREE.BufferGeometry();
+  {
+    const p = []; // a flat strip and an upright one, along +x from 0 to 1, one unit wide each way
+    for (let k = 0; k < ARM_N; k++) {
+      const a = k / ARM_N, b = (k + 1) / ARM_N, w = 1 - a, v = 1 - b; // tapering away from you
+      p.push(a, 0, w, a, 0, -w, b, 0, v, a, 0, -w, b, 0, -v, b, 0, v, a, w, 0, a, -w, 0, b, v, 0, a, -w, 0, b, -v, 0, b, v, 0);
+    }
+    armGeo.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  }
+  const gates = Array.from({ length: GATES }, () => {
+    const g = new THREE.Group(), ring = new THREE.Group(), arms = new THREE.Group();
+    strandGeo.forEach((geo, k) => ring.add(new THREE.Mesh(geo, glow(k ? 0xffe29a : 0xffa01e))));
+    for (let k = 0; k < 2; k++) { const m = new THREE.Mesh(armGeo, glow(0xffb52e)); m.rotation.y = k ? Math.PI : 0; arms.add(m); }
+    g.add(ring, arms);
+    g.traverse((o) => { o.frustumCulled = false; o.renderOrder = 2; });
+    g.visible = false;
+    group.add(g);
+    return { g, ring, arms };
+  });
+  /** Where each ring is right now, for checks. */
+  const interchangeState = () => gates.filter((q) => q.g.visible).map((q) => ({ x: q.g.position.x, y: q.g.position.y, z: q.g.position.z, r: q.ring.scale.x, opacity: q.ring.children[0].material.opacity }));
+  function placeGates(ride, frame, t) {
+    const list = ride.leaving ? [] : ahead(ride, GATES, 0);
+    const local = (line, tt) => { const ll = vecToLatLon(pointOn(line, tt)); return frame.toLocal(ll.lat, ll.lon); };
+    gates.forEach((q, k) => {
+      const x = list[k], d = x ? metersTo(ride, x) : Infinity;
+      q.g.visible = d < AHEAD;
+      if (!q.g.visible) return;
+      const at = local(ride.line, x.t), other = lineAt(x.other), eps = 20000;
+      const before = local(ride.line, x.t - (ride.dir * eps) / (ride.line.arc * R_EARTH));
+      const p = local(other, x.ot - eps / (other.arc * R_EARTH)), n = local(other, x.ot + eps / (other.arc * R_EARTH));
+      const picked = ride.take && ride.take.x === x;
+      // Never smaller on screen than a few degrees, however far, so it stands up over the horizon like a gate.
+      const R = Math.max(5000, d * 0.075) * (picked ? 1.3 : 1);
+      q.g.position.set(at.x, LEY_ALT, at.z);
+      q.ring.scale.setScalar(R);
+      q.ring.rotation.set(0, Math.atan2(at.x - before.x, at.z - before.z), 0); // facing you: you go through it
+      q.ring.children.forEach((m, i) => { m.rotation.z = t * (picked ? 1.6 : 0.5); m.material.opacity = (i ? 0.75 : 0.9) * (picked ? 1 : 0.6) * (1 - d / AHEAD); });
+      const yaw = Math.atan2(-(n.z - p.z), n.x - p.x), w = halfWidth(other.cls.rank) * 3 + R * 0.05;
+      q.arms.rotation.y = yaw;
+      // Which arm is on your right: the way you're going is (ux, uz); right of it is (-uz, ux).
+      const ux = at.x - before.x, uz = at.z - before.z, firstRight = Math.cos(yaw) * -uz - Math.sin(yaw) * ux > 0;
+      q.arms.children.forEach((m, i) => {
+        m.scale.set(ARM, w, w);
+        const right = (i === 0) === firstRight, mine = picked && right === ride.take.turn > 0;
+        m.material.opacity = (mine ? 0.95 : picked ? 0.15 : 0.4) * (1 - d / AHEAD);
+      });
+    });
+  }
+
   /** ride: the current ride; frame: a local frame centred on the rider; heading: yaw. */
   function update(ride, frame, t, heading, dt) {
+    placeGates(ride, frame, t);
     const rank = ride.line.cls.rank;
     ribbon.material = mats[rank];
     mats[rank].uniforms.time.value = t;
@@ -84,5 +144,5 @@ export function buildRideFx() {
     sgeo.attributes.position.needsUpdate = true;
   }
 
-  return { group, update };
+  return { group, update, interchangeState };
 }
