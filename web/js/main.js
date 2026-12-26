@@ -23,7 +23,8 @@ import { buildSea } from "./water.js";
 import { buildGlobe } from "./globe.js";
 import { buildHighways } from "./highways.js";
 import { buildRideFx, LEY_ALT } from "./ridefx.js";
-import { chooseCapture, startRide, advance, rideLatLon, remainingMeters, hop, crossings, tangentEN, highwayAltitude, captureRadius, lineAt, lineCount, linesNear, lanesAt, laneFacing } from "./ride.js";
+import { ahead, metersTo, chooseTurn, turnOnto, rideOn, interchangeHud, turnedLine, noTurnLine } from "./interchange.js";
+import { chooseCapture, startRide, rideLatLon, remainingMeters, tangentEN, highwayAltitude, captureRadius, lineAt, lineCount, linesNear, lanesAt, laneFacing } from "./ride.js";
 import { buildStones, CIRCLE_R } from "./stones.js";
 import { buildDoors } from "./doors.js";
 import { buildWaymarks } from "./waymarks.js";
@@ -1031,7 +1032,7 @@ const establishing = () => director.play("arrive", simT, arriveShot(state.headin
 // ?heading= (degrees clockwise from north) and ?alt= (metres above the ground
 // or sea) make a view reproducible.
 const headingParam = params.get("heading"), altParam = params.get("alt");
-const state = { pos: new THREE.Vector3(), heading: headingParam !== null ? (-Number(headingParam) * Math.PI) / 180 : spawnRand() * Math.PI * 2, speed: 0, vy: 0, mode: "air", ride: null, captureCooldown: 0, hopCooldown: 0 };
+const state = { pos: new THREE.Vector3(), heading: headingParam !== null ? (-Number(headingParam) * Math.PI) / 180 : spawnRand() * Math.PI * 2, speed: 0, vy: 0, mode: "air", ride: null, captureCooldown: 0 };
 
 // ---- The world around us (rebuilt as we travel) ----
 // Only the newest request may swap in, so a slow regrow can't land after a
@@ -1837,16 +1838,16 @@ function boardRide(c, checked = false) {
   director.play("board", simT, boardShot(), { dur: 1.2, blendIn: 0.15, blendOut: 0.9 });
   sound.whoosh();
   logLine(highwayLine(c.line.cls.name, remainingMeters(state.ride) / 1000), "highway");
-  state.hopCooldown = 0.8;
+  state.turnFresh = false; // a key still held from choosing the lane isn't a turn
   world.group.visible = false;
   rideFx.group.visible = true;
   setStatus("");
 }
+/** The node a ride is bound for: { lat, lon }. */
+const endOf = (r) => vecToLatLon(r.dir > 0 ? r.line.b : r.line.a);
 function rideStep(dt) {
   const r = state.ride;
   if (r.leaving) return;
-  const { turn } = input();
-  state.hopCooldown -= dt;
   if (acts.letGo.pressed && r.age > 0.6) { // Shift, S, ▼, B or a stick pulled back: a tap shorter than a frame counts
     // Over open sea, with no swim and no wings, stepping off strands you (there's no getting back on from below): say so
     // once, and let a second press mean it.
@@ -1859,11 +1860,24 @@ function rideStep(dt) {
     }
     return leaveRide(false);
   }
-  if (turn !== 0 && state.hopCooldown <= 0) {
-    const h = hop(r, turn);
-    if (h) { state.ride = h; state.hopCooldown = 1.2; return; }
+  // Which way you'll turn at the next interchange: A/D (or the stick) chooses a side, the other side changes your mind,
+  // the same side again goes on to the interchange after. Each counts once, until the key or stick is let go.
+  const { turn } = input(), side = Math.abs(turn) > 0.25 ? Math.sign(turn) : 0, was = r.take;
+  if (!side) state.turnFresh = true;
+  else if (state.turnFresh || (was && was.turn !== side)) {
+    state.turnFresh = false;
+    if (chooseTurn(r, side, !!was && was.turn === side)) sound.glow();
+    else if (!was) logLine(noTurnLine(nodeName(endOf(r))), "highway");
   }
-  advance(r, dt);
+  const next = rideOn(r, dt);
+  if (next && go("hop")) {
+    next.from = state.heading; // the turn itself is eased in rideView
+    state.ride = next;
+    director.play("board", simT, boardShot(), { dur: 1, blendIn: 0.15, blendOut: 0.8 });
+    sound.whoosh();
+    logLine(turnedLine(r.take.turn, next.line.cls.name, nodeName(endOf(next)), remainingMeters(next) / 1000), "highway");
+    return;
+  }
   if (r.done) leaveRide(true);
 }
 function leaveRide(arrived) {
@@ -3603,11 +3617,12 @@ function updateHud() {
   if (state.gate && world) {
     lines.push(...gateLines());
   } else if (state.ride) {
-    const r = state.ride, ll = rideLatLon(r), near = r.leaving ? [] : crossings(r);
-    const end = vecToLatLon(r.dir > 0 ? r.line.b : r.line.a);
+    const r = state.ride, ll = rideLatLon(r), end = endOf(r);
+    const x = r.leaving ? null : ahead(r)[0], take = !r.leaving && r.take, clsOf = (q) => lineAt(q.other).cls.name;
+    const cross = interchangeHud(x && { km: metersTo(r, x) / 1000, cls: clsOf(x) }, take && { turn: take.turn, km: Math.max(0, metersTo(r, take.x)) / 1000, cls: clsOf(take.x), to: nodeName(endOf(turnOnto(r, take.x, take.turn))) }, pad.using ? "STICK TO TURN" : COARSE ? "DRAG ◀ ▶" : "A/D TO TURN");
     lines.push(`RIDING ${r.line.cls.name.toUpperCase()} · ${Math.round(r.speed / 1000)} KM/S${fold}`, sky,
       `TO ${nodeName(end).toUpperCase()} · ${Math.round(remainingMeters(r) / 1000).toLocaleString("en")} KM`,
-      near.length ? `CROSSING ${near[0].line.cls.name.toUpperCase()} · ${pad.using ? "STICK" : COARSE ? "DRAG ◀ ▶" : "A/D"} TO HOP` : `${pad.using ? "B" : COARSE ? "▼" : "SHIFT OR S"}: STEP OFF`);
+      cross ?? `${pad.using ? "B" : COARSE ? "▼" : "SHIFT OR S"}: STEP OFF`);
     if (hudMore) lines.push(`${ll.lat.toFixed(3)}, ${ll.lon.toFixed(3)}`, statsLines());
   } else {
     const ll = world.frame.toLatLon(state.pos.x, state.pos.z), ground = world.terrain.heightAt(state.pos.x, state.pos.z);
@@ -3737,7 +3752,7 @@ function openHelp() {
   const group = (title, rows) => [h("h3", {}, title), h("dl", {}, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))];
   maker.custom("help", [
     h("h2", {}, "How to play"),
-    ...group("Moving", [["WASD · arrows", "move and turn (on a phone, drag)"], ["Space", "jump; with Wings, take off and climb (▲)"], ["Shift", "crouch, slow and quiet (small creatures don't start); flying, go down (▼)"], ["Tap anything", "go to it; close enough, it answers"], ["E at a ley node's stones", "the light lifts you to its ring: A/D chooses a lane, E or W sets off, Space or Shift lets go"], ["Wheel · + − · pinch", "the camera nearer or farther (about 500 m back; a far feather, or a shrine of the soaring eye, lifts it higher)"]]),
+    ...group("Moving", [["WASD · arrows", "move and turn (on a phone, drag)"], ["Space", "jump; with Wings, take off and climb (▲)"], ["Shift", "crouch, slow and quiet (small creatures don't start); flying, go down (▼)"], ["Tap anything", "go to it; close enough, it answers"], ["E at a ley node's stones", "the light lifts you to its ring: A/D chooses a lane, E or W sets off, Space or Shift lets go"], ["A/D on a highway", "turn left or right at the next ring, where the two ley networks cross (the same again: the one after)"], ["Wheel · + − · pinch", "the camera nearer or farther (about 500 m back; a far feather, or a shrine of the soaring eye, lifts it higher)"]]),
     ...group("Touching", [["E", "touch what glints (the bottom-right prompt): trees, creatures, shrines, the water you stand in"], ["Enter", "say something to mutuals nearby"], ["P", "a picture of this moment, to share"], ["Esc", "lift a spell, or wake from a dream"], ["I", "more on the HUD (top left; or tap it)"], ["M", "sound on or off"]]),
     ...group("On a phone", [["Drag", "move and turn"], ["Tap", "go there; close enough, it answers"], ["Pinch", "the camera nearer or farther"], ["✦", "touch what glints"], ["▲ ▼", "show when they do something, and say what (jump, fly, climb; crouch, dive, step off, let go)"], ["☰", "the menus; a dot means something new came"], ["Tilt to steer (in ☰)", "tip the phone to turn, away to go, toward you to slow; a shake squeaks"]]),
     ...group("A controller", [["Left stick", "move and turn"], ["Right stick", "turn; up or down, the camera nearer or farther (or LB · RB)"], ["A", "jump; with Wings, take off and climb; in a ley node's ring, set off"], ["B", "crouch; flying, go down; on a highway, step off; in a ring, let go"], ["X · Y", "touch what glints · take a picture"], ["D-pad", "moves like the left stick (in a ley node's ring: left and right choose, up sets off)"], ["Start", "into the menus (again to leave): the D-pad walks them, A presses, B closes"], ["Back", "Esc"]]),
@@ -4011,6 +4026,7 @@ function worldView(dt, t) {
 
 // In ley-space the frame is centred on the rider every frame.
 const rideOrigin = new THREE.Vector3(0, LEY_ALT, 0);
+const TURN_S = 0.9; // seconds to swing round onto the other line
 function rideView(dt, t) {
   fadeCreature(1); // solid again on a highway
   rideStep(dt);
@@ -4019,6 +4035,10 @@ function rideView(dt, t) {
   const ll = rideLatLon(r);
   const tg = tangentEN(r.line, r.t, r.dir);
   state.heading = Math.atan2(-tg.e, tg.n);
+  if (r.from !== undefined && r.age < TURN_S) { // swinging round an interchange's ring onto the other line
+    const k = r.age / TURN_S, e = k * k * (3 - 2 * k), d = state.heading - r.from;
+    state.heading = r.from + Math.atan2(Math.sin(d), Math.cos(d)) * e;
+  }
   creature.group.position.copy(rideOrigin);
   creature.group.rotation.y = state.heading;
   creature.update(t, { mode: "air", speed01: r.leaving ? 0.2 : 1 });
@@ -4028,7 +4048,7 @@ function rideView(dt, t) {
 }
 
 // ---- Boot ----
-window.__dream = { seed, stats, genes, spawn, seaLevel: () => tide.y, kept: () => ({ keep, carry, mapping, sending }), mode: () => ({ ...modeSnap(), refused: [...modes.refused], conflicts: modes.conflicts }), pad: () => ({ turn: pad.last?.turn ?? 0, thrust: pad.last?.thrust ?? 0, held: [...pad.held], using: pad.using }), input: () => input(), actions: () => acts, inv: () => inv, been: () => been, travelTo: (a) => travelTo(a), travelToPlace: (k) => travelToShrine(k), takePicture: () => takePicture(), hereUrl: () => hereUrl(), rhizome: () => { const z = rhiz(); return { R: z.R, filled: z.filled, fx: { ...z.fx, powers: [...z.fx.powers], deeper: [...z.fx.deeper], looks: [...z.fx.looks] }, view: z.R && (() => { const v = viewOf(z.R, z.filled); return { visible: [...v.visible], fillable: [...v.fillable], woken: [...v.woken] }; })() }; }, setGem: (i) => setGem(i), zoomNow: () => zoom, zoomBy: (f) => zoomBy(f), realm: () => state.realm && { kind: state.realm.kind, got: state.realm.got.size, lights: state.realm.L.lights.length, gemOut: state.realm.gemOut, L: state.realm.L, anchor: state.realm.anchor, t: simT - state.realm.t0 }, enterDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); if (s) enterDream(s); }, canDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); return !!s && canDream(s); }, landPigeon: (p) => landPigeon(p), pigeonOnScreen: () => pigeonFx.positions().map((v) => { const q = v.clone().project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, Math.round(v.distanceTo(camera.position))]; }), pigeonsAround: () => flying.list.length, pillars: () => world.highways.pillars.map((pl) => { const dx = pl.x - camera.position.x, dz = pl.z - camera.position.z, foot = Math.max(0, world.terrain.heightAt(pl.x, pl.z)), q = new THREE.Vector3(pl.x, foot + Math.min(150, (pl.top - foot) / 2) - (dx * dx + dz * dz) / TWO_R, pl.z).project(camera); return { name: nodeTitle(pl.node), x: pl.x, z: pl.z, d: Math.round(Math.hypot(pl.x - state.pos.x, pl.z - state.pos.z)), foot: Math.round(foot), top: Math.round(pl.top), glow: Math.round(pl.mat.opacity * 100) / 100, screen: [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000, q.z < 1] }; }).sort((a, b) => a.d - b.d), reefHomes: (r = 40) => world.fish.reefHomes(state.pos.x, state.pos.y, state.pos.z, r).map((h) => ({ ...h, d: Math.round(Math.hypot(h.x - state.pos.x, h.y - state.pos.y, h.z - state.pos.z) * 10) / 10, screen: h.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })).sort((a, b) => a.d - b.d), cleaners: () => world.fish.stations(state.pos.x, state.pos.y, state.pos.z, 80, simT).map((s) => ({ ...s, d: Math.round(Math.hypot(s.x - state.pos.x, s.y - state.pos.y, s.z - state.pos.z) * 10) / 10, screen: s.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })), myReach: () => myReach(), critterFollower: () => { const f = world.critters.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, d: Math.round(Math.hypot(f.x - state.pos.x, f.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, touchCritter: (key) => touchCritter(key), ponds: () => world.critters.ponds().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), broods: () => world.critters.broods().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), riverFish: (r = 400) => world.fish.riverFish(state.pos.x, state.pos.z, r, unixAt(simT)).map((f) => { const q = new THREE.Vector3(f.x, f.top, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), shoalFollower: () => { const f = world.fish.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, born: () => born, body: () => body(), finds: () => world.finds.all(), pickUp: (key) => pickUp(world.finds.all().find((f) => f.key === key)), wearIt: (k, on = true) => changeWorn(k, on), seesLey: () => seesLey(), triangles: creature.triangles, editor: () => editor, editing: () => editing, shrines: () => world.shrines.all(), doors: () => world.doors.all(), atlas: () => ({ ...found }), atlasMap: () => atlasView.state(), quests: () => ({ ways: { ...been.ways }, springs: { ...been.springs } }), waymarks: () => world.waymarks.all(), tide: () => { const l = world.frame.toLatLon(state.pos.x, state.pos.z), td = tideNow(realNow(), l.lat, l.lon); return { ...td, line: tideLine(td) }; }, interact: () => interact(), inland: () => world && { ...world.inland.stats, here: world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y) }, compass: () => { const c = compassNow(); return c && { kind: c.t.kind, i: c.t.i ?? null, km: Math.round(c.d / 100) / 10, arrow: arrow(c.rel) }; }, spells: () => Object.fromEntries(Object.entries(spells).map(([k, v]) => [k, v && v.id])), testSpell: (id) => castSpell({ key: "test", spell: id, x: state.pos.x, y: state.pos.y + 3, z: state.pos.z }), endSpells, ready: false, frames: 0, state, objects: { sea: sea.mesh }, world: () => world, detail, pickAt: (x, y) => pick(x, y)?.kind ?? null, viewAs: (handle) => lookAs(handle, false), cairns: () => cairns, maker: () => maker, artifacts: () => artifacts.map((a) => ({ uri: a.uri, handle: a.handle, note: a.note, own: a.own })), pickGlobe: (x, y) => { const r = canvas.getBoundingClientRect(), h = globe.pick(x - r.left, y - r.top, r.width, r.height); return h ? (h.cairn ? `cairn:${h.cairn.handle}` : `mutual:${h.mutual.handle}`) : null; }, flock: () => [...who.values()].map((w) => ({ handle: w.handle, kind: w.intent.kind, genes: w.intent.creature.genes })), sharing: () => ({ ...share, last: share.last && share.last.kind }), everywhere: () => everywhere.map((a) => ({ uri: a.uri, handle: a.handle, lat: a.lat, lon: a.lon })), reach: () => ({ n: reach.length, lit: lit.map((c) => c.kind), focus: focus && { kind: focus.kind, key: focus.key, d: Math.round(focus.d) }, prompt: shownPrompt }) };
+window.__dream = { interchanges: () => ({ inWorld: world.highways.braids.map((b) => ({ lat: b.lat, lon: b.lon, r: Math.round(b.r), y: Math.round(b.y), d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z)) })).sort((a, b) => a.d - b.d), ahead: rideFx.interchangeState() }), seed, stats, genes, spawn, seaLevel: () => tide.y, kept: () => ({ keep, carry, mapping, sending }), mode: () => ({ ...modeSnap(), refused: [...modes.refused], conflicts: modes.conflicts }), pad: () => ({ turn: pad.last?.turn ?? 0, thrust: pad.last?.thrust ?? 0, held: [...pad.held], using: pad.using }), input: () => input(), actions: () => acts, inv: () => inv, been: () => been, travelTo: (a) => travelTo(a), travelToPlace: (k) => travelToShrine(k), takePicture: () => takePicture(), hereUrl: () => hereUrl(), rhizome: () => { const z = rhiz(); return { R: z.R, filled: z.filled, fx: { ...z.fx, powers: [...z.fx.powers], deeper: [...z.fx.deeper], looks: [...z.fx.looks] }, view: z.R && (() => { const v = viewOf(z.R, z.filled); return { visible: [...v.visible], fillable: [...v.fillable], woken: [...v.woken] }; })() }; }, setGem: (i) => setGem(i), zoomNow: () => zoom, zoomBy: (f) => zoomBy(f), realm: () => state.realm && { kind: state.realm.kind, got: state.realm.got.size, lights: state.realm.L.lights.length, gemOut: state.realm.gemOut, L: state.realm.L, anchor: state.realm.anchor, t: simT - state.realm.t0 }, enterDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); if (s) enterDream(s); }, canDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); return !!s && canDream(s); }, landPigeon: (p) => landPigeon(p), pigeonOnScreen: () => pigeonFx.positions().map((v) => { const q = v.clone().project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, Math.round(v.distanceTo(camera.position))]; }), pigeonsAround: () => flying.list.length, pillars: () => world.highways.pillars.map((pl) => { const dx = pl.x - camera.position.x, dz = pl.z - camera.position.z, foot = Math.max(0, world.terrain.heightAt(pl.x, pl.z)), q = new THREE.Vector3(pl.x, foot + Math.min(150, (pl.top - foot) / 2) - (dx * dx + dz * dz) / TWO_R, pl.z).project(camera); return { name: nodeTitle(pl.node), x: pl.x, z: pl.z, d: Math.round(Math.hypot(pl.x - state.pos.x, pl.z - state.pos.z)), foot: Math.round(foot), top: Math.round(pl.top), glow: Math.round(pl.mat.opacity * 100) / 100, screen: [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000, q.z < 1] }; }).sort((a, b) => a.d - b.d), reefHomes: (r = 40) => world.fish.reefHomes(state.pos.x, state.pos.y, state.pos.z, r).map((h) => ({ ...h, d: Math.round(Math.hypot(h.x - state.pos.x, h.y - state.pos.y, h.z - state.pos.z) * 10) / 10, screen: h.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })).sort((a, b) => a.d - b.d), cleaners: () => world.fish.stations(state.pos.x, state.pos.y, state.pos.z, 80, simT).map((s) => ({ ...s, d: Math.round(Math.hypot(s.x - state.pos.x, s.y - state.pos.y, s.z - state.pos.z) * 10) / 10, screen: s.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })), myReach: () => myReach(), critterFollower: () => { const f = world.critters.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, d: Math.round(Math.hypot(f.x - state.pos.x, f.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, touchCritter: (key) => touchCritter(key), ponds: () => world.critters.ponds().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), broods: () => world.critters.broods().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), riverFish: (r = 400) => world.fish.riverFish(state.pos.x, state.pos.z, r, unixAt(simT)).map((f) => { const q = new THREE.Vector3(f.x, f.top, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), shoalFollower: () => { const f = world.fish.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, born: () => born, body: () => body(), finds: () => world.finds.all(), pickUp: (key) => pickUp(world.finds.all().find((f) => f.key === key)), wearIt: (k, on = true) => changeWorn(k, on), seesLey: () => seesLey(), triangles: creature.triangles, editor: () => editor, editing: () => editing, shrines: () => world.shrines.all(), doors: () => world.doors.all(), atlas: () => ({ ...found }), atlasMap: () => atlasView.state(), quests: () => ({ ways: { ...been.ways }, springs: { ...been.springs } }), waymarks: () => world.waymarks.all(), tide: () => { const l = world.frame.toLatLon(state.pos.x, state.pos.z), td = tideNow(realNow(), l.lat, l.lon); return { ...td, line: tideLine(td) }; }, interact: () => interact(), inland: () => world && { ...world.inland.stats, here: world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y) }, compass: () => { const c = compassNow(); return c && { kind: c.t.kind, i: c.t.i ?? null, km: Math.round(c.d / 100) / 10, arrow: arrow(c.rel) }; }, spells: () => Object.fromEntries(Object.entries(spells).map(([k, v]) => [k, v && v.id])), testSpell: (id) => castSpell({ key: "test", spell: id, x: state.pos.x, y: state.pos.y + 3, z: state.pos.z }), endSpells, ready: false, frames: 0, state, objects: { sea: sea.mesh }, world: () => world, detail, pickAt: (x, y) => pick(x, y)?.kind ?? null, viewAs: (handle) => lookAs(handle, false), cairns: () => cairns, maker: () => maker, artifacts: () => artifacts.map((a) => ({ uri: a.uri, handle: a.handle, note: a.note, own: a.own })), pickGlobe: (x, y) => { const r = canvas.getBoundingClientRect(), h = globe.pick(x - r.left, y - r.top, r.width, r.height); return h ? (h.cairn ? `cairn:${h.cairn.handle}` : `mutual:${h.mutual.handle}`) : null; }, flock: () => [...who.values()].map((w) => ({ handle: w.handle, kind: w.intent.kind, genes: w.intent.creature.genes })), sharing: () => ({ ...share, last: share.last && share.last.kind }), everywhere: () => everywhere.map((a) => ({ uri: a.uri, handle: a.handle, lat: a.lat, lon: a.lon })), reach: () => ({ n: reach.length, lit: lit.map((c) => c.kind), focus: focus && { kind: focus.kind, key: focus.key, d: Math.round(focus.d) }, prompt: shownPrompt }) };
 if (film) {
   window.__dream.filmStart = () => { film.ms = performance.now(); film.base = Date.now() - film.ms; film.manual = true; };
   window.__dream.filmStep = (n = 1) => { if (n === 0) frame(); for (let k = 0; k < n; k++) { film.ms += 1000 / film.fps; frame(); } }; // 0: draw this moment again

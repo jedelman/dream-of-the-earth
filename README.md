@@ -90,7 +90,8 @@ sees the same one in the same place at the same moment.
 
 **Ley highways:** step into the standing stones at a node (or, with Wings, fly along a highway inside its glow) and it carries you
 into ley-space at absurd speed, 200 km/s on the commonest lines up to 1,600 km/s on the rarest, to the node at
-its end. Shift or S steps off anywhere. Where two highways cross, A/D hops onto the other one. Every node has a
+its end. Shift or S steps off anywhere. Where the two ley networks cross, their highways braid
+into a ring of light: press A or D on the way there and you turn left or right onto the other line. Every node has a
 ring of standing stones under its pillar of light: step in and press E, and the light lifts you, wings or not, to
 choose a lane (A/D, then E or W; Space or Shift lets go).
 

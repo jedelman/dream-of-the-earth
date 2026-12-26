@@ -2148,7 +2148,29 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      snatched.
    - A ride is ley-space: the ground falls away and there's only the line, streaks, sky and sea. Speed is 200 km/s
      × 2 per rank, with ease in and out, to the node at the end of the line. The world regrows where you get off.
-   - Shift/S steps off anywhere, and A/D hops lines at a crossing.
+   - Shift/S steps off anywhere, and A/D hops lines at a crossing. (It hardly ever could: see "Interchanges", next.)
+   - **Interchanges (built 12-26, overnight; `interchange.js`, the rings in `highways.js` and `ridefx.js`, `rideStep` in
+     `main.js`):** Jason, 11-07: "Both [ley networks]. Let them interact." The design's "two highways braid into an
+     interchange ring and you can hop across" was still on the "Later" list.
+     - **The bug:** a hop had to be pressed while you were within 150 to 350 m of the other line, at 200 to 1,600 km/s.
+       Measured over every line at 60 frames a second, a crossing showed in 0.28% of frames, one frame at a time. So
+       A/D had almost never worked.
+     - **Now you choose ahead.** A/D (the stick, a drag) says which way you'll turn; the ride slows into the next
+       interchange and turns exactly there, whatever the frame rate. The other side changes your mind; the same side
+       again goes on to the one after. Say nothing and you ride on to the node. The HUD says how far the next one is,
+       and, once you've chosen, the node you'll be bound for.
+     - **The rings:** two strands of gold wound round each other. In the world they lie flat in the sky where a
+       Becker-Hagens line crosses a gravity-wells line (about 3,300 crossings, none within 30 km of a node), and
+       show to whoever sees ley lines. On a ride they stand up ahead as gates, far bigger than life, with the other
+       highway passing through; the side you've chosen lights up.
+     - **My calls, not Jason's:** only the two networks' crossings count (gravity-wells lines also cross each other,
+       about 10,700 times, too often to choose among); choosing ahead; the sizes and the words.
+     - **Verified:** 8 tests (`test/interchange.test.js`). Headless: right by a key and left by a key on the desktop,
+       right by a real drag on a Pixel 7, and the ring in the sky over Iran; no page errors. Shots in
+       `docs/shots/2026-12-26-interchanges/`.
+     - **Not done:** a sharp crossing can turn you back the way you came; while you slow into a turn, mutuals see you a
+       little ahead; not tried with a real controller, nor frame rate on a real phone **(unverified)**. Nothing stored
+       or sent; no new data, records, lexicons or scopes.
    - Every node has a pillar of light up to the ring; since 11-09 you step into the standing stones at its foot to be
      lifted (see "The stones at the nodes").
    - Lines are long (median 3,527 km for Becker-Hagens, 8,262 km for gravity-wells major and basic, 10,008 km
@@ -2890,8 +2912,8 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      rebuilt every frame; and it buys shadows and reflections rather than the SNES look. Ray-marching for
      particular effects (volumetric clouds, sky-being glow, light under water) on top of the raster scene
      could fit later.
-   - **Later:** CHELSA for continuous temperature and precipitation, SoilGrids, canopy height; braided
-     interchange rings where networks cross. Inland water: rivers and lakes drawn as water (11-14, "Rivers and
+   - **Later:** CHELSA for continuous temperature and precipitation, SoilGrids, canopy height. Braided
+     interchange rings came 12-26 ("Interchanges"). Inland water: rivers and lakes drawn as water (11-14, "Rivers and
      lakes, drawn as water").
 3. **Avatars:** the editor (randomize, mutate, edit) and stats are in (11-08, "Your creature, customized"); Operator Field voices next.
 
