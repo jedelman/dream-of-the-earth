@@ -312,5 +312,5 @@ export function buildInland(frame, terrain) {
     }
     return best;
   }
-  return { group, wadingAt, wet, nearWet, lakeAt, bigLakeAt: big.length ? bigLakeAt : null, nearestBigLake, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
+  return { group, lines: rivers.map((r) => r.line), wadingAt, wet, nearWet, lakeAt, bigLakeAt: big.length ? bigLakeAt : null, nearestBigLake, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
 }

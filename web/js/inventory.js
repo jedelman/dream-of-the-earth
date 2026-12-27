@@ -67,7 +67,7 @@ export const ITEMS = {
   // The river quests (quests.js; Jason, 11-10: "You choose! Different compasses for different things"): the first compass.
   rivercompass: {
     name: "river compass", plural: "river compasses", max: 3, wear: true,
-    about: "A compass whose needle swims. Worn, it points up the river whose basin you're in: to its next waymark, then to the spring at its source. (Everyone has one.)",
+    about: "A compass whose needle swims. Worn, it points up the river whose basin you're in: to its next waymark, then to the spring at its source. It shows the divides too, where the rain parts, as blue light along the ridges. (Everyone has one.)",
     on: "You hang the river compass round your neck. Its needle swims, then settles upstream.",
     off: "You take the river compass off. You'll have to go by the waymarks' words now.",
   },
