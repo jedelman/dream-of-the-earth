@@ -75,9 +75,15 @@ export function useBasins(j) {
 /** The basin a point drains to ({ id, key, label, kind, river?, lake?, area, mouth, source }), or null (the sea, a basin
  *  too small to name, or its tile or the list not loaded yet). */
 export function basinAt(lat, lon) {
-  const { key, x, y } = basinCell(lat, lon), t = tiles.get(key);
-  return t ? byId.get(t[y * 300 + x]) ?? null : null;
+  return basinOfId(basinIdAt(lat, lon));
 }
+
+/** The id the tiles give a point (0 the sea, a basin too small to name, or not loaded), and a basin by its id, or null. */
+export function basinIdAt(lat, lon) {
+  const { key, x, y } = basinCell(lat, lon), t = tiles.get(key);
+  return t ? t[y * 300 + x] : 0;
+}
+export const basinOfId = (id) => byId.get(id) ?? null;
 
 /** How many basins are named (0 until the list is loaded). */
 export const basinTotal = () => list?.basins.length ?? 0;

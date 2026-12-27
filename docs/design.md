@@ -1525,7 +1525,33 @@ Knowing came first (11-10); this is seeing. (`basinmap.js`, the `basins` hook in
   the real Loire flows west at Tours, and only the clear part shows; chevrons spaced, pointing along, broken where a
   copy of the Earth jumps). Headless, desktop and Pixel 7, from Tours with the Loire, Seine, Rhône and Garonne known
   and the Rhône's spring drunk from: the Loire's chevrons point west, the Rhône's south.
-- **Still to come for "see":** maybe the divides in the world itself.
+- **The divides in the world itself (built 12-27, overnight; `divides.js`, `dividefx.js`, `divideTick` and `partWater` in
+  `main.js`):** the last item of "see".
+  - **What you see:** wearing the river compass, a line of blue light runs along every ridge where the rain parts between
+    two basins, with drops of it running off down both sides, a low veil over it, and a thin line on far skylines. The
+    first time one is near, the log says what it is and which basins lie either side.
+  - **Stepping over one** is said, compass or not (once in five minutes a pair): "You cross the divide. Behind you, rain
+    runs to the Rhine River and the sea, 657 km north-west. From here on it runs to the Rhône River and the sea, 431 km
+    south-west."
+  - **On the line, "(E) Let a drop fall on the divide":** it parts, half each way, and the log says how far each half has
+    to go, and how far apart the two rivers' mouths are ("A hair apart here, 2,338 km apart when they reach the sea.").
+  - **Where the ridge is:** the 0.1° tiles are too coarse to walk along, and often a cell or so off. So within 26 km of a
+    world's middle each basin starts from ground at least 11 km inside its tile edge (less in a narrow one), and from its
+    rivers, waymarks and spring; all of them flood uphill at once over the land as drawn, lowest ground first, and where
+    two floods meet is the divide (a watershed transform, on one 0.003° grid for the whole Earth). No divide crosses a
+    river. Up to about 0.1 s when a world grows with a divide in it, 10 ms where there's none (headless).
+  - **Which basin you're in** goes by the same line now, near one: for the log, the compass and a drink of water. The
+    atlas's map still goes by the tiles.
+  - **Checked against twelve passes known to be on divides** (their coordinates from memory, **unverified**): Loveland,
+    Berthoud, Monarch, Furka, Grimsel and Great St Bernard within 90 m; Splügen, Gotthard and Simplon within 380 m; Maloja 1.1
+    km; Marias 2 km; the Brenner is 11 km out.
+  - **My calls, not Jason's:** that the river compass is what shows them, the look, the drop, the words.
+  - **Verified:** 9 tests (`test/divides.test.js`). Headless, desktop and Pixel 7, at Loveland Pass and the Furka: the
+    line, a walk over it with real keys, the drop, the compass taken off; no page errors. Shots in
+    `docs/shots/2026-12-27-divides/`.
+  - **Not done:** where the tiles are further off than 11 km the line is wrong (the Brenner); a basin too small to name
+    within a few kilometres of the shore is left to its neighbour; frame rate on a real phone **unverified**. Nothing stored
+    or sent; no new data, records, lexicons or scopes.
 
 ### Riding a river: the watersheds' third stage, "enter" (built 11-19)
 Jason, 11-10: "All 3, in stages" (know, see, enter); 11-19: "Riding a river should have speed based on depth and flow

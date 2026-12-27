@@ -71,7 +71,8 @@ frogs croak along the banks. Quack at a duck and it paddles after you when you s
 the terrain and Natural Earth's rivers, `scripts/basins`), you know it: its name, its size, where its rain goes. It goes in
 your atlas. Then the quest: waymarks stand up each river from near the sea, each telling you the next (and the
 water carries you up to it), and at the source a spring wakes, with the river's own spring stone. A river compass,
-worn, points the way.
+worn, points the way, and shows the divides: blue light along the ridges where the rain parts between two basins. Step over
+one and you're told where the rain goes now; stand on it and let a drop fall, and half of it runs off each way.
 
 **Rivers and lakes** are water now (Natural Earth's, `scripts/water`): ribbons down the valleys, lakes flat at their
 shore's height. Rivers run downhill: flecks drift down them, and wading in, you're told its name and which way it
