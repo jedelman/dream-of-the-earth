@@ -260,6 +260,7 @@ export function buildGlobe() {
     const allTiles = Promise.all([-75, -45, -15, 15, 45, 75].flatMap((la) => [-165, -135, -105, -75, -45, -15, 15, 45, 75, 105, 135, 165].map((lo) => ensureKoppen(la, lo, 1))));
     loading = Promise.all([worldHeights(), allTiles]).then(([heights]) => {
       heightOf = heights;
+      const unixNow = Date.now() / 1000;
       // Detail subdivides each of the 20 faces linearly: (31 + 1)² × 20 = 20,480 facets.
       const geo = new THREE.IcosahedronGeometry(R_EARTH, 31);
       const pos = geo.attributes.position;
@@ -286,7 +287,7 @@ export function buildGlobe() {
           // Mean longitude of the facet's corners (careful across the date line).
           const lon0 = clon[0];
           const lonMean = lon0 + clon.reduce((s, l) => s + (((l - lon0 + 540) % 360) - 180), 0) / 3;
-          groundColor(c, clat, ((lonMean + 540) % 360) - 180, ch, 0, steep);
+          groundColor(c, clat, ((lonMean + 540) % 360) - 180, ch, 0, steep, unixNow, ((Math.imul(i + 1, 2654435761) >>> 0) / 4294967296)); // as the season has it: a white north in January
         }
         for (let k = 0; k < 3; k++) { cols.set([c.r, c.g, c.b], (i + k) * 3); wet[i + k] = ch < 0 ? 1 : 0; }
       }

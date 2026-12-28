@@ -81,7 +81,7 @@ export function critterHomes(kind, lat, lon, at) {
     if (kind === "duck" ? !s.wet : s.wet) continue;
     const chance = kind === "frog" && s.byWater ? Math.min(0.85, Math.max(0.15, CHANCE[s.biomeId].frog * FROG_BY_WATER)) : CHANCE[s.biomeId][kind];
     if (unit(c.h) >= chance) continue;
-    if (kind === "frog" && s.h > 1200) continue; // not up a mountain
+    if (kind === "frog" && (s.h > 1200 || s.cold)) continue; // not up a mountain, and not in the cold: they're asleep in the mud
     const g = hash2(c.h, 5);
     const [name, body, accent] = LOOKS[kind](s.biomeId, unit(g, 3));
     const home = { kind, x: s.p.x, z: s.p.z, h: kind === "duck" ? s.waterY : s.h, seed: unit(c.h, 12), size: K.size[0] + (K.size[1] - K.size[0]) * unit(g, 17), name, body, accent, key: `${kind}${c.h}` };

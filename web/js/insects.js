@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { BUTTERFLY, FIREFLY, butterflyHomes, fireflyHomes, fireflyAt } from "./insecthomes.js";
 import { biomeFor, BIOMES } from "./biome.js";
+import { stirring, usualTemp } from "./seasons.js";
 import { koppenAt } from "./koppen.js";
 import { curved, CURVE_GLSL } from "./curvature.js";
 
@@ -105,7 +106,8 @@ export function buildInsects(frame, terrain) {
     if (h < 3) return null;
     const l = terrain.lakeAt?.(p.x, p.z);
     if (l && h < l.level + 2) return null; // not under a lake (a great lake's terrain can lie metres below its surface)
-    return { p: { x: p.x, z: p.z }, h, biome: BIOMES[biomeFor(koppenAt(c.lat, c.lon), terrain.reliefAt(p.x, p.z), c.lat, h)] };
+    const k = koppenAt(c.lat, c.lon), relief = terrain.reliefAt(p.x, p.z), b = BIOMES[biomeFor(k, relief, c.lat, h)], warm = stirring(usualTemp(k, c.lat, Date.now() / 1000, relief, h));
+    return { p: { x: p.x, z: p.z }, h, biome: { ...b, butterflies: b.butterflies * warm.butterflies, fireflies: b.fireflies && warm.fireflies } }; // none in the cold
   };
   const m4 = new THREE.Matrix4(), col = new THREE.Color();
   let centre = null, homes = [], fhomes = [];

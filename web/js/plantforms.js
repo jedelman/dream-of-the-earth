@@ -282,6 +282,24 @@ export function plantForm(species, variant) {
   return out;
 }
 
+/** A tree in winter: the same trunk and limbs, no leaves, and twigs reaching to where the crown was. */
+export function bareForm(form) {
+  const segments = [...form.segments], limbs = segments.filter((s) => s.wood).slice(-form.bulbs.length), top = segments[0].b;
+  let triangles = segments.reduce((t, s) => t + cost.segment(s), 0) + 2 * form.fins.length;
+  // For each clump of leaves, twigs from the nearest limb's end (or the trunk's top) up into where it was.
+  form.bulbs.forEach((b, i) => {
+    const d = (p) => Math.hypot(p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]);
+    const from = limbs.map((s) => s.b).concat([top]).sort((p, q) => d(p) - d(q))[0], near = d(from) < b.r * 0.5;
+    for (let k = 0; k < (near ? 2 : 1); k++) {
+      if (triangles + 6 > PLANT_TRIANGLES) return;
+      const a = i * 2.4 + k * 2.6, r = near ? b.r * 0.75 : b.r * 0.2;
+      segments.push({ a: from, b: [b.p[0] + Math.cos(a) * r, b.p[1] + b.r * b.sy * (k ? 0.55 : 0.95), b.p[2] + Math.sin(a) * r], r0: 0.016, r1: 0.006, sides: 3, wood: true });
+      triangles += 6;
+    }
+  });
+  return { ...form, segments, bulbs: [], cones: [], leaves: [], triangles };
+}
+
 // Distance tiers. Within NEAR_M of the camera (further for giants) a plant is
 // its full shape; beyond it, trees and shrubs become one simple shape grown from
 // the same form: a five-sided dome for a broadleaf crown, a spindle to the

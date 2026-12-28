@@ -2398,8 +2398,8 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        on 12-06: clear, dry; at 1 August 2027: overcast, wet. Screenshots: `docs/shots/2026-12-06-monsoons/`.
      - **Not true to life, on purpose or for now:** the same reach on every continent (the real monsoon goes to 30° N
        over India and barely past 18° in the Sahel); the marine rain belt doesn't move (the real one sits a few degrees
-       north all year); the prevailing wind didn't reverse (it does since 12-07, below); the land's colours don't change with the season (a
-       dry-season savanna is as green as a wet one).
+       north all year); the prevailing wind didn't reverse (it does since 12-07, below); the land's colours didn't change with the season (they
+       do since 12-28).
      - **Still not modelled:** valley and mountain winds, lake breezes (both built since: 12-13 and 12-14).
    - **Monsoon winds (built 12-07, overnight):** from the monsoons' own "not true to life" list: "the prevailing wind
      doesn't reverse, so the orographic rain still falls on the trade-wind side (the Western Ghats' wet side should be
@@ -2936,6 +2936,32 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        conifers and cacti stay spindles to the ground.
      - **Cost at full detail, rainforest:** ~16k near + ~110k far plant triangles. The governor cuts back on
        devices that can't hold 40 fps.
+   - **Seasons on the land (built 12-28; `seasons.js`, hooks in `terrain.js`, `plants.js`, `insects.js`, `critters.js`, `landHere`
+     in `main.js`):** asked 12-06 and 12-26 whether the land should change with the real date (snow, bare oaks, gold
+     savannas), Jason, 12-28: "Yes to seasons".
+     - **No new data.** A Köppen class is defined by its warmest and coldest months, so the class, the latitude, the height
+       above the surroundings (Jason's lapse-rate rule) and the date give the usual temperature of any place on any day
+       (`usualTemp`). It's the climate, not the weather: the same for everyone, and the same every year.
+     - **Snow** comes as it falls below about 1 °C, in patches, facet by facet, and a little after the cold; less in dry
+       winters and on steep rock. So mountains have a snowline that climbs in spring, and in January the north is white,
+       from orbit too. Conifers are dusted, and the grass is under it.
+     - **Oaks** turn in autumn, gold, orange and red, drop their leaves tree by tree, stand bare (the same trunk and limbs, with
+       twigs), and leaf out bright green. Mediterranean oaks are evergreen, and so are the dream's banyans and palms, even in
+       Norfolk.
+     - **Grass:** savannas follow the monsoon's rains (`rainEdge`) a few weeks behind, green then straw. Mediterranean
+       hills are green in winter and gold in summer. Cool grass browns in winter.
+     - **Small things:** no butterflies below about 7 °C, no fireflies below 13, no frogs below 4. A shaken tree drops its snow,
+       or a last leaf.
+     - **Said once a stretch of country:** "The oaks are bare here. You can see right through the woods."
+     - **My calls, not Jason's:** the temperatures within each class's bounds (`WARMTH`), the colours, the words.
+     - **Verified:** 8 tests (`test/seasons.test.js`: each class inside its own definition; Paris, Moscow, Yakutsk, California,
+       Darwin, Mumbai, Hobart and the Amazon month by month; no jumps from day to day). Headless with the page's clock moved: the
+       Seine in January, April, July and October, Moscow, the Alps in December and July, California in February and August,
+       Darwin in January and August, Virginia now, and the globe; no page errors. Shots in `docs/shots/2026-12-28-seasons/`.
+     - **Not true to life, or not done:** snow doesn't fall, it's only there; rivers and lakes don't freeze, and there's no sea
+       ice; the atlas's map keeps its summer colours; a world keeps the season it was grown in until it regrows (every 15
+       km); only the oaks shed. The class map is coarse, so a high town in a warm class stays green. Frame rate on a real
+       phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
    - **Distance tiers (11-08, Jason: "poly reduction at distance for the zoom"):**
      - **Near:** within 250 m of the camera a plant is its full shape (up to 64 triangles). Grass and moss
        draw within 400 m of the camera and have no far shape.
