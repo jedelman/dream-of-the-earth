@@ -383,6 +383,7 @@ export function buildGlobe() {
     camera.up.copy(fwd).lerp(new THREE.Vector3(0, 0, 1), far).normalize();
     camera.lookAt(target);
     camera.aspect = aspect;
+    camera.fov = (2 * Math.atan(Math.tan((25 * Math.PI) / 180) * Math.max(1, 0.714 / aspect)) * 180) / Math.PI; // on a tall screen, wide enough to hold the Earth
     camera.updateProjectionMatrix();
     stars.rotation.z = (-sidereal(date.getTime() / 1000) * Math.PI) / 180;
     updateRing(date.getTime() / 1000, s, t);

@@ -2809,6 +2809,10 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Found on the way, not fixed:** on a narrow phone the picture is stretched tall by about half (Pixel 7: the Moon is
        an oval). `resize` in `main.js` draws at least 160 pixels wide and gives the camera that shape, not the screen's.
        Fixing it would narrow the view on every phone, so it's a question for Jason.
+       **Fixed 12-28** (Jason: "yes to fixing the stretch"): the picture's pixels are square on every screen (`pictureSize`
+       in `camerawork.js`): 224 lines, or on a tall screen 160 across and as many lines as that takes (326 on a Pixel 7,
+       45% more pixels to draw). The lens is up to 1.25 times wider there (`tallLens`), so less is lost at the sides, and
+       the globe still fits. Wide screens are unchanged. Frame rate on a real phone **unverified**.
    - **The Moon from orbit (built 12-25, overnight; `sublunarPoint` in `astro.js`, `moonFromOrbit`, `moonGlobeLine` in
      `moonlight.js`, `updateMoon` in `globe.js`, `moonGlobeTick` in `main.js`):** the 12-22 to 12-24 nights' "the globe's
      night side by moonlight", the night after the full Moon, and on Jason's "SO COOL" / "keep going on this!". From the

@@ -83,6 +83,7 @@ import { zoomReach, zoomStep, ZOOM_REACH, FEATHER_S, LIFT_TO } from "./zoomreach
 import { SPELLS, SPELL_S, EASE_S, KIND_COLOUR, spellWeight, shapeOf, sunAhead, turnOf, WAKES, skyState, wokeAt, spellOver } from "./shrinelore.js";
 import { buildWorldview } from "./worldview.js";
 import { skyClock, horizontal, zodiac, PLANETS, GLYPH, moonEcliptic, planetEcliptic, sunLongitude } from "./astro.js";
+import { pictureSize, tallLens } from "./camerawork.js";
 import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
 import { makeCreatureRecord, parseCreatureRecord, reconcile } from "./creature-record.js";
 import { sound } from "./sound.js";
@@ -209,7 +210,7 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xff9ec7, 2500, 22000);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 1500000);
 function resize() {
-  const H = 224, W = Math.max(160, Math.round((H * innerWidth) / innerHeight));
+  const { W, H } = pictureSize(innerWidth, innerHeight); // square pixels, whatever the screen
   renderer.setSize(W, H, false);
   camera.aspect = W / H;
   camera.updateProjectionMatrix();
@@ -552,7 +553,7 @@ function lookAtHalo() {
   const dir = ringed.want.by === "sun" ? sunInfo.dir : skyCache?.moon;
   if (ringed.want.seen < 0.15 || !dir) return false;
   const at = state.pos.clone().addScaledVector(new THREE.Vector3(dir.x, dir.y, dir.z), 4000), shot = beingShot(state.pos.clone(), at);
-  const fov = Math.min(100, Math.max(66, (2 * Math.atan(0.52 / camera.aspect) * 180) / Math.PI));
+  const fov = Math.min(100, Math.max(66, (2 * Math.atan(0.52 / camera.aspect / tallLens(camera.aspect)) * 180) / Math.PI));
   director.play("halo", simT, (ctx, age) => ({ ...shot(ctx, age), fov }), { dur: 7, blendIn: 1.2, blendOut: 1.5 });
   return true;
 }
@@ -585,7 +586,7 @@ function drawFigure(f) {
   logLine(figureLine(f, skyCache.turn, passing(f, skyCache.turn, bodies)), "sky");
   const m = toLocal(skyCache.turn, f.mid), flat = Math.hypot(m.x, m.z) || 1, y = Math.min(m.y, 0.94), k = Math.sqrt(1 - y * y) / flat; // not quite straight up
   const shot = beingShot(state.pos.clone(), state.pos.clone().add(new THREE.Vector3(m.x * k, y, m.z * k).multiplyScalar(4000)));
-  const half = Math.tan(((f.reach + 5 + (m.y > y ? 12 : 0)) * Math.PI) / 180), fov = Math.min(100, Math.max(50, (2 * Math.atan(half / Math.min(1, camera.aspect)) * 180) / Math.PI));
+  const half = Math.tan(((f.reach + 5 + (m.y > y ? 12 : 0)) * Math.PI) / 180), fov = Math.min(100, Math.max(50, (2 * Math.atan(half / Math.min(1, camera.aspect) / tallLens(camera.aspect)) * 180) / Math.PI));
   director.play("stars", simT, (ctx, age) => ({ ...shot(ctx, age), fov }), { dur: 8, blendIn: 1.2, blendOut: 1.5 });
   return true;
 }
