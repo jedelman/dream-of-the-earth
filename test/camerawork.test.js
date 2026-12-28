@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { smoothDamp, shotWeight, bankFor, fovFor, orbitRate, angleTo } from "../web/js/camerawork.js";
+import { smoothDamp, shotWeight, bankFor, fovFor, orbitRate, angleTo, pictureSize, tallFov } from "../web/js/camerawork.js";
 
 test("the spring arrives in about its smooth time, without overshooting", () => {
   let x = 0, v = 0;
@@ -32,4 +32,16 @@ test("banking, field of view and the idle orbit", () => {
   assert.ok(fovFor(1) > fovFor(0) && fovFor(0, true) > fovFor(1));
   assert.ok(orbitRate(1, 1) < orbitRate(0, 1) && orbitRate(1, 0) === orbitRate(0, 0), "lingers on a golden sun");
   assert.ok(Math.abs(angleTo(3.1, -3.1) - (2 * Math.PI - 6.2)) < 1e-9, "the short way round");
+});
+
+test("the picture's pixels are square on every screen, and a tall one sees a little wider", () => {
+  for (const [w, h] of [[412, 839], [390, 664], [320, 568], [360, 800], [768, 1024], [1280, 800], [1920, 1080], [844, 390]]) {
+    const { W, H } = pictureSize(w, h);
+    assert.ok(Math.abs(W / H / (w / h) - 1) < 0.01, `${w}x${h}: ${W}x${H}`);
+    assert.ok(W >= 160 && H >= 224 && W * H < 224 * 224 * 2.3, `${W}x${H}`);
+  }
+  assert.deepEqual(pictureSize(1280, 800), { W: 358, H: 224 }); // wide screens as they were
+  assert.ok(Math.abs(tallFov(62, 1.6) - 62) < 1e-9 && tallFov(62, 0.49) > 70 && tallFov(62, 0.49) < 78);
+  const side = (a) => Math.tan((tallFov(62, a) * Math.PI) / 360) * a;
+  for (let a = 0.4; a < 2; a += 0.05) assert.ok(side(a + 0.05) > side(a), "a wider screen always sees more to the sides");
 });

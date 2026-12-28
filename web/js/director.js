@@ -10,7 +10,7 @@
 // a low angle on a tree you shook, a close-up when you squeak, a look up at a sky
 // being, a crane down when you arrive somewhere, a lurch of speed onto a highway.
 import * as THREE from "three";
-import { smoothDamp, shotWeight, bankFor, fovFor, orbitRate } from "./camerawork.js";
+import { smoothDamp, shotWeight, bankFor, fovFor, orbitRate, tallFov } from "./camerawork.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -152,7 +152,8 @@ export function buildDirector(camera) {
       camera.position.copy(abs);
       camera.lookAt(abs.copy(subject).add(look));
       camera.rotateZ(roll);
-      if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      const lens = tallFov(fov, camera.aspect); // a phone held upright sees a little wider
+      if (Math.abs(camera.fov - lens) > 0.05) { camera.fov = lens; camera.updateProjectionMatrix(); }
     },
   };
 }
