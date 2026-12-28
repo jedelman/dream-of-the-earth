@@ -2829,6 +2829,36 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Not true to life, or not done:** a full Moon is a third as strong as the Sun here; there are no clouds on the globe;
        the Sun has no pool of its own; frame rate on a real phone **unverified**. Nothing stored or sent; no new data,
        records, lexicons or scopes.
+   - **The real stars (built 12-28, overnight; `stars.js`, `stardata.js`, `scripts/stars/`, `starsTick` and `lookUp` in
+     `main.js`):** "Sky and spawn" has asked for the "real sun, moon and stars for the creature's coordinate and the real
+     time" since 11-07; the stars were still random dots, fixed to the ground. And on Jason's "SO COOL" / "keep going on
+     this!" for the night sky.
+     - **What you see:** the 1,747 stars a person can see (down to magnitude 5), each where it really stands over you now,
+       with its own brightness and colour (Betelgeuse orange, Rigel blue-white). They rise, wheel round the Pole Star and
+       set; the south has its own sky, with the Cross. The planets and the Moon move among the constellations they're
+       really in. Behind them the Milky Way, brightest toward its middle in Sagittarius, and a dust of fainter dots: those
+       two are drawn by rule, not from data. From orbit the same stars stand round the globe.
+     - **Tap a constellation** and it draws itself, line by line, holds and fades, with its name under it. The log says
+       where it stands, the colours of its two best stars, and what's in it: "Leo, the lion, overhead. Regulus is its
+       blue-white star, Denebola its white one. Mars and Jupiter are passing through." 41 of the 88 are drawn. A tap on
+       any other open sky takes turns: a ring round the Moon, the aurora, the constellation that stands out most.
+     - **Said once a night,** under a clear dark sky: "The stars are out, each where it really stands over Nyo tonight:
+       Orion is high in the south."
+     - **The clock's signs aren't the constellations.** The astrological clock counts signs from the equinox (tropical), and
+       the equinox has slid about a sign since they were named, so the HUD can say ♍ for a planet you see in Leo.
+     - **The data** is Wikidata's (CC0), after two better-known lists were turned down: ESA's Hipparcos catalogue is CC BY-NC,
+       and NASA's HEASARC says it can't speak for the rights to the Yale Bright Star Catalogue. Repackagings of those
+       weren't used either. About one star in ten there has no visual magnitude, only Gaia's green one, corrected for colour.
+     - **How it's drawn:** in the sky shader, so clouds, the Moon and hills cover them: the sky as a cube of cells, one star
+       a cell, one texture read a pixel. A bright star's near neighbour can lose part of itself.
+     - **My calls, not Jason's:** the figures (the usual ones, lines chosen by hand), the Milky Way's strength, the words.
+     - **Verified:** 7 tests (`test/stars.test.js`: ten famous stars where an atlas has them; the Pole Star at your latitude;
+       stars and planets agree on one sky). Headless, no page errors: the Sahara (desktop and Pixel 7, real taps), central
+       Australia (the Cross; Scorpius and the Milky Way with the clock in June), by day (no stars, a tap does nothing),
+       from orbit. The same frame rate as `main` (3.7 fps both, software rendering). Shots in `docs/shots/2026-12-28-real-stars/`.
+     - **Not true to life, or not done:** variable stars don't vary (Mira is always at its best); water doesn't mirror the
+       stars; no figures for the other 47 constellations, and only the Greek and Latin ones; frame rate on a real phone
+       **unverified**. Nothing stored or sent; no new records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
@@ -2960,6 +2990,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
 | Köppen-Geiger (Beck et al. 2023, Scientific Data 10:724), 1991–2020 at 0.1°, from figshare 10.6084/m9.figshare.21937571 | climate class (biomes) | CC0 on the figshare record (its API, checked 11-08); an earlier session's search found the maps' page saying CC BY 4.0 **(not rechecked)**, so credit them either way |
 | Natural Earth 1:10m rivers and lake centerlines, lakes, physical regions and populated places (5.0.0, per each download's VERSION.txt) | the rivers and lakes drawn in the world (`scripts/water`, simplified tiles in `web/data/water/` ship); the river basins: the rivers cut into the terrain, the lakes with no outlet, the names (`scripts/basins`); the basin tiles and names ship, and the river quests' waymarks (set on its river lines) with its rivers' and towns' names (`quests.json`) | Public domain (as below) |
 | Natural Earth 1:10m populated places, marine areas and physical regions, and 1:50m countries (naturalearthdata.com, v5) | the ley nodes' names (`nodenames.js`), worked out once offline; no data ships | Public domain: "All versions of Natural Earth raster + vector map data found on this website are in the public domain… No permission is needed" (its Terms of Use page, read 11-10). Credited anyway: Made with Natural Earth |
+| Wikidata (query.wikidata.org, fetched 12-28 by `scripts/stars/build.mjs`) | the stars' places, brightness and colours (`stardata.js`) | CC0: "All data in Wikidata has a CC0 license" (Wikidata:Licensing, read 12-28) |
 | leylines-solids (Joerg Roth) | ley geometry | Apache-2.0 (package.json) |
 | Becker & Hagens; Leland (judsyn.weebly.com); McCooey's Visual Polyhedra | grid origins | credit |
 | three.js | renderer | MIT |

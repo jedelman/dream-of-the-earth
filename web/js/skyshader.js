@@ -18,9 +18,18 @@ import { R_EARTH } from "./geo.js";
 import { cloudLight, moonTint, SHADOW } from "./moonlight.js";
 import { AURORA_GLSL } from "./auroraglsl.js";
 import { HALO_GLSL, dogsOf } from "./halo.js";
+import { STARS_GLSL, MOST_LINES, CELLS, starCells } from "./stars.js";
 import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
 
 export const TRANSPARENT_LAYER = 1;
+
+/** The real stars, a cell to a texel (stars.js). */
+function starTexture() {
+  const tex = new THREE.DataTexture(starCells().data, CELLS * 6, CELLS, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 const lerpColor = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.min(1, Math.max(0, t)));
 
@@ -408,6 +417,7 @@ const fragmentShader = /* glsl */ `
   }
 
   ${HALO_GLSL}
+  ${STARS_GLSL}
   vec3 skyColor(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
     float band = floor(pow(h, 0.45) * 7.0) / 7.0; // banded, like an old palette
@@ -416,11 +426,7 @@ const fragmentShader = /* glsl */ `
     float halo = floor(pow(max(cs, 0.0), 14.0) * 4.0) / 4.0;
     c = mix(c, uHalo, halo * 0.6 * uSunUp);
     if (uSunUp > 0.0 && cs > 0.99897) c = uSunDisc; // a big stylized sun, ~2.6° across
-    if (uStars > 0.0 && d.y > 0.0) {
-      vec3 cell = floor(d * 160.0);
-      float hs = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-      if (hs > 0.9975) c = mix(c, vec3(1.0, 0.97, 0.88), uStars * (0.6 + 0.4 * sin(uTime * 2.0 + hs * 100.0)));
-    }
+    if (uStars > 0.0 && d.y > -0.02) c = starry(c, d); // the real ones, turning with the Earth (stars.js)
     // The planets, where they really are, as discs 5° across (the dream exaggerates them), behind the Moon.
     for (int i = 0; i < 8; i++) {
       vec4 P = uPlanets[i];
@@ -594,6 +600,8 @@ export function buildSkyShader() {
     uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uMist: U(0),
     uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0), uAur: U(new THREE.Vector4(0, -1, 1e4, 1)), uAurK: U(new THREE.Vector2(0, 0)),
     uHaloDir: U(new THREE.Vector3(0, 1, 0)), uHaloK: U(new THREE.Vector3(0, 0, 0)), uDogs: U([new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)]),
+    tStars: U(starTexture()), uToSky: U(new THREE.Matrix3()), uPx: U(0.005), uFigMid: U(new THREE.Vector3(0, 0, 1)), uFig: U(new THREE.Vector4(0, 0, 0, 1)),
+    uFigA: U(Array.from({ length: MOST_LINES }, () => new THREE.Vector3(1, 0, 0))), uFigB: U(Array.from({ length: MOST_LINES }, () => new THREE.Vector3(0, 1, 0))),
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
     uPlanetCols: U([0xb9b4d6, 0xfff1c4, 0xff5a3c, 0xe8b886, 0xf3dc8a, 0x8ff3ff, 0x4f6dff, 0xc98bb3].map((h) => new THREE.Color(h))),
@@ -621,15 +629,24 @@ export function buildSkyShader() {
      * frame: the world frame; sun: { altitude, dir }; day 0..1; fog: { near, far, color (linear) };
      * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1);
      * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null;
+     * figure: the constellation being drawn ({ f, drawn (lines so far), k (0..1) }, from stars.js), or null;
      * halo: the ring round the Sun or the Moon ({ by, ring, dogs }, eased, from halo.js), or null.
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null, halo = null }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null, halo = null, figure = null }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
         uniforms.uMoonUp.value = sky.moon.y > -0.07 ? 1 : 0;
+        const T = sky.turn; // local to equatorial: the turn's rows, as columns
+        uniforms.uToSky.value.set(T[0][0], T[1][0], T[2][0], T[0][1], T[1][1], T[2][1], T[0][2], T[1][2], T[2][2]);
         sky.planets.forEach((p, i) => uniforms.uPlanets.value[i].set(p.x, p.y, p.z, p.y > -0.05 ? 0.4 + 0.6 * (1 - day) : 0));
       }
+      uniforms.uPx.value = (2 * Math.tan((camera.fov * DEG) / 2)) / Math.max(1, rt.height);
+      if (figure && figure.k > 0.005) {
+        figure.f.lines.forEach(([a, b], i) => { uniforms.uFigA.value[i].set(...a); uniforms.uFigB.value[i].set(...b); });
+        uniforms.uFigMid.value.set(...figure.f.mid);
+        uniforms.uFig.value.set(figure.f.lines.length, figure.drawn, figure.k, Math.cos((figure.f.reach + 2) * DEG));
+      } else uniforms.uFig.value.z = 0;
       // The ring and its dogs: gone as the camera climbs through the ice itself (about 9 km up), and never under water.
       const ringDir = halo?.by === "sun" ? sun.dir : sky?.moon, high = 1 - Math.min(1, Math.max(0, (camera.position.y - 7000) / 2000));
       if (halo?.by && ringDir && !underwater && high > 0) {

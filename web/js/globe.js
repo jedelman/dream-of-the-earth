@@ -3,13 +3,13 @@
 // scale), the ley grid wrapped around it in gold, an atmosphere glow, the real
 // sun on the day side, the real Moon on the night side (12-25), and a sparkle
 // where you are.
+import { stars as realStars, starColour, sidereal } from "./stars.js";
 import * as THREE from "three";
 import { fetchDecoded, groundColor } from "./terrain.js";
 import { ensureKoppen } from "./koppen.js";
 import { lonLatToTile, latLonToVec, vecToLatLon, R_EARTH } from "./geo.js";
 import { network, greatCircle } from "./ley.js";
 import { subsolarPoint } from "./sun.js";
-import { mulberry32 } from "./rng.js";
 import { ovalRing, kpAt } from "./aurora.js";
 import { sublunarPoint, skyClock } from "./astro.js";
 import { MOONLIGHT, MOON_GLOBE, moonOnGlobe, moonFromOrbit } from "./moonlight.js";
@@ -70,16 +70,16 @@ export function buildGlobe() {
   let moonOn = true, heightOf = null;
   const moonState = { light: 0, pool: false, lit: 0, waxing: true, under: { lat: 0, lon: 0 }, inView: false }, moonClock = { at: -Infinity };
 
-  // Stars.
-  const rand = mulberry32(11);
-  const sp = new Float32Array(1500 * 3);
-  for (let i = 0; i < 1500; i++) {
-    const u = rand() * 2 - 1, th = rand() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-    sp.set([r * Math.cos(th) * 9e7, r * Math.sin(th) * 9e7, u * 9e7], i * 3);
-  }
+  // The real stars (stars.js), standing still while the Earth turns under them (update).
+  const sp = new Float32Array(realStars.length * 3), sc = new Float32Array(realStars.length * 3);
+  realStars.forEach((s, i) => {
+    sp.set(s.v.map((x) => x * 9e7), i * 3);
+    sc.set(starColour(s.bv).map((x) => x * Math.min(1, Math.max(0.12, 1.1 - 0.2 * s.mag))), i * 3);
+  });
   const sg = new THREE.BufferGeometry();
   sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
-  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xfff6dd, size: 1.5, sizeAttenuation: false }));
+  sg.setAttribute("color", new THREE.BufferAttribute(sc, 3));
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ vertexColors: true, size: 1.5, sizeAttenuation: false, depthWrite: false }));
   stars.renderOrder = -2;
   scene.add(stars);
 
@@ -384,6 +384,7 @@ export function buildGlobe() {
     camera.lookAt(target);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    stars.rotation.z = (-sidereal(date.getTime() / 1000) * Math.PI) / 180;
     updateRing(date.getTime() / 1000, s, t);
     updateMoon(date.getTime() / 1000, sv);
   }
