@@ -41,6 +41,10 @@ itself, and the log tells you which planets are passing through.
 **Landmarks:** the menu at the top right carries you to a place in every biome (and a few sky views), at a
 moment with good light.
 
+**Seasons:** the land follows the real date. In January the north lies under snow and the oaks stand bare; they leaf out in
+spring and turn in autumn. Savannas go green with the rains and straw without them, and Mediterranean hills are green in
+winter and gold in summer.
+
 **Biomes:** the land is coloured by its real climate (the Köppen-Geiger map), and ground that rises above its
 surroundings turns colder, one step per 900 m. Ten charismatic trees, each its own genus and body plan, grow
 where they belong, the same on every phone: kapok and banyan over the rainforest, baobab and umbrella thorn on

@@ -8,6 +8,7 @@ import { terrariumHeight, lonLatToTile, tileToLonLat } from "./geo.js";
 import { curved } from "./curvature.js";
 import { biomeFor, BIOMES } from "./biome.js";
 import { koppenAt, ensureKoppen } from "./koppen.js";
+import { landSeason, groundCoats, SNOW, SNOW_GLOW } from "./seasons.js";
 
 const TILE_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 export const ZOOM = 11; // the near ring: ~19.6 km tiles at the equator
@@ -58,19 +59,31 @@ const seafloorColor = (c, depth) => c.setHSL(0.62 + Math.min(depth / 6000, 1) * 
 
 /**
  * The ground's colour: seafloor by depth, beaches, bare rock where steep, and
- * otherwise the biome (Köppen class, climbed by relief). Shared with the globe.
+ * otherwise the biome (Köppen class, climbed by relief), under what the season lays on it: snow, gold grass, bare woods
+ * (seasons.js). Shared with the globe. unix: the date; n: the facet's own number (0..1), for snow in patches.
  */
-export function groundColor(c, lat, lon, h, reliefM = 0, steep = false) {
+const coat = new THREE.Color();
+/** Snow, as bright as it should be under the dream's light (over 1: only for lit things); n varies it a little. */
+export function snowColor(c, n = 0.5) {
+  c.setHex(SNOW);
+  const k = 1 + (n - 0.5) * 0.1;
+  return c.setRGB(c.r * SNOW_GLOW[0] * k, c.g * SNOW_GLOW[1] * k, c.b * SNOW_GLOW[2] * k);
+}
+export function groundColor(c, lat, lon, h, reliefM = 0, steep = false, unix = Date.now() / 1000, n = 0.5, vary = 0) {
   if (h < 0) return seafloorColor(c, -h);
-  const biome = biomeFor(koppenAt(lat, lon), reliefM, lat, h);
-  if (h < 12 && biome !== "ice") return c.setHex(SAND);
-  if (steep && biome !== "ice") return c.setHex(ROCK);
+  const k = koppenAt(lat, lon), biome = biomeFor(k, reliefM, lat, h), beach = h < 12 && biome !== "ice", rock = !beach && steep && biome !== "ice";
   // Far off, the forest is the ground: the denser the trees, the darker the land.
-  return c.setHex(BIOMES[biome].color).multiplyScalar(1 - 0.22 * BIOMES[biome].density);
+  if (beach) c.setHex(SAND);
+  else if (rock) c.setHex(ROCK);
+  else c.setHex(BIOMES[biome].color).multiplyScalar(1 - 0.22 * BIOMES[biome].density);
+  if (vary) c.offsetHSL(0, 0, (n - 0.5) * vary);
+  for (const [hex, a] of groundCoats(biome, landSeason(k, lat, unix, reliefM, h), n, beach || rock)) c.lerp(hex === SNOW ? snowColor(coat, n) : coat.setHex(hex), a);
+  return c;
 }
 
 /** One ring: its height grid, its mesh (minus a hole for the ring inside it), and a heightAt. */
 async function buildRing(frame, lat, lon, { zoom, cells, smooth }, hole) {
+  const unix = Date.now() / 1000; // the season it's drawn in
   const t = lonLatToTile(lon, lat, zoom);
   const x0 = Math.floor(t.x) - 1, y0 = Math.floor(t.y) - 1;
   const size = 256 * SPAN;
@@ -163,11 +176,10 @@ async function buildRing(frame, lat, lon, { zoom, cells, smooth }, hole) {
         const run = Math.hypot(p[0] - r[0], p[2] - r[2]) || 1;
         const ll = nodeLL(i + 0.5, j + 0.5);
         const sm = (smoothGrid[j * N + i] + smoothGrid[j * N + i + 1] + smoothGrid[(j + 1) * N + i] + smoothGrid[(j + 1) * N + i + 1]) / 4;
-        groundColor(c, ll.lat, ll.lon, h, h - sm, rise / run > 0.45);
         // Subtle, stable per-facet variation, hashed on the global grid.
         const gi = Math.round((x0 * 256) / step) + i, gj = Math.round((y0 * 256) / step) + j;
         const n = (((gi * 73856093) ^ (gj * 19349663) ^ (alt * 83492791) ^ (zoom * 2654435761)) >>> 0) / 4294967296;
-        c.offsetHSL(0, 0, (n - 0.5) * 0.06);
+        groundColor(c, ll.lat, ll.lon, h, h - sm, rise / run > 0.45, unix, n, 0.06);
         for (let k = 0; k < 3; k++) cols.push(c.r, c.g, c.b);
       }
     }

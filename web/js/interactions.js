@@ -32,8 +32,10 @@ export const TREE_LINES = {
 };
 
 /** The log line for shaking a tree. n counts shakes, so a second shake can say something else. */
-export function treeLine(species, seed, blossom = false, n = 0) {
+export function treeLine(species, seed, blossom = false, n = 0, { bare = false, snowy = false } = {}) {
   const name = TREE_NAMES[species] ?? species;
+  if (snowy && species !== "sequoiadendron") return pickOf([`You shake the ${name}. The snow on it comes down all at once, mostly on you.`, `Snow slides off the ${name} with a soft thump.`], hash2(seed, n, 31));
+  if (bare) return pickOf([`You shake the bare ${name}. Twigs click together. It's asleep until spring.`, `The bare ${name} creaks. One last leaf lets go.`], hash2(seed, n, 31));
   if (blossom && species !== "carnegiea") return `You shake the ${name}. Petals scatter everywhere.`;
   const what = pickOf(TREE_LINES[species] ?? ["It rustles."], hash2(seed, n, 31));
   return species === "carnegiea" || species === "sequoiadendron" ? what : `You shake the ${name}. ${what}`;

@@ -3,9 +3,11 @@
 // wind. Trees and shrubs on 40 m cells out to ~3 km; grass and moss on 10 m
 // cells close in.
 import * as THREE from "three";
-import { SPECIES, SPECIES_NAMES, VARIANTS, plantForm, midShape, lodFor, cellsAround, choosePlant, unit } from "./plantforms.js";
+import { SPECIES, SPECIES_NAMES, VARIANTS, plantForm, midShape, bareForm, lodFor, cellsAround, choosePlant, unit } from "./plantforms.js";
 import { biomeFor, BIOMES } from "./biome.js";
 import { koppenAt } from "./koppen.js";
+import { snowColor } from "./terrain.js";
+import { landSeason, plantSeason, SNOW } from "./seasons.js";
 import { curved } from "./curvature.js";
 import { breathUniforms } from "./breath.js";
 
@@ -162,6 +164,25 @@ export function midGeometry(form, woodHex) {
   return geo;
 }
 
+/** A bare tree's geometry, its wood taking the instance's colour (white is as it is; brighter is snow). */
+function snowable(geo) { geo.attributes.aWood.array.fill(0); return geo; }
+/** A bare tree far off: five thin limbs fanning up from its foot to where the crown was, so you see through it. Ten triangles, lit from above. */
+function winterFar(form, wood) {
+  const { r, top, cx, cz } = midShape(form), pos = [], col = [], n = 5;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + 0.5, x = cx + Math.cos(a) * r * 0.72, z = cz + Math.sin(a) * r * 0.72, y = top * (0.78 + 0.2 * (k % 2)), w = 0.06, sx = -Math.sin(a) * w, sz = Math.cos(a) * w;
+    const l = [sx, 0.05, sz], q = [-sx, 0.05, -sz], tip = [x, y, z];
+    pos.push(...l, ...q, ...tip, ...q, ...l, ...tip);
+    for (let i = 0; i < 6; i++) col.push(wood.r, wood.g, wood.b);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("aWood", new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(Array.from({ length: pos.length }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  return geo;
+}
+
 /** A plant material: Lambert, flat, curved with the Earth, swaying from the top. */
 // One tree at a time can be shaken: where (frame x, z), when (time), and how hard.
 const shake = { value: new THREE.Vector4(0, 0, -100, 0) };
@@ -226,6 +247,10 @@ export function plantKit() {
     if (sp.blades || sp.mounds) continue; // grass and moss have no far shape
     const form = plantForm(species, 0);
     shapes.push({ key: `${species}:mid`, species, form, geo: midGeometry(form, wood), mat: plantMaterial(species, { blades: [], leaves: [] }, time, true) });
+    if (species !== "quercus") continue;
+    // An oak in winter (seasons.js): the same tree without its leaves. Its colour is the snow lying on it, or none.
+    for (let v = 0; v < VARIANTS; v++) { const bare = bareForm(plantForm(species, v)); shapes.push({ key: `${species}!:${v}`, species, form: bare, geo: snowable(formGeometry(bare, wood)), mat: plantMaterial(species, bare, time) }); }
+    shapes.push({ key: `${species}!:mid`, species, form, geo: snowable(winterFar(form, new THREE.Color(wood).offsetHSL(0, -0.15, 0.14))), mat: plantMaterial(species, { blades: [], leaves: [] }, time, true) });
   }
   kit = { time, shapes };
   return kit;
@@ -276,7 +301,8 @@ export function buildPlants(frame, terrain) {
     return next;
   };
 
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), coat = new THREE.Color();
+  const unixNow = Date.now() / 1000; // the season the world was grown in
   let cells = new Map(); // "salt:i:j" -> a plant, or null
   let live = []; // the plants in range: { x, y, z, species, variant, m: Float32Array(16), c: [r, g, b], d }
   let centre = null, eye = null, placed = 0;
@@ -291,19 +317,23 @@ export function buildPlants(frame, terrain) {
     const h = terrain.heightAt(p.x, p.z);
     if (h < 3) return null; // the sea, and the tideline
     if (terrain.wet?.(p.x, p.z)) return null; // rivers and lakes (inland.js)
-    const biome = biomeFor(koppenAt(cell.lat, cell.lon), terrain.reliefAt(p.x, p.z), cell.lat, h);
+    const k = koppenAt(cell.lat, cell.lon), relief = terrain.reliefAt(p.x, p.z), biome = biomeFor(k, relief, cell.lat, h);
     const [density, table] = layer.pick(BIOMES[biome]);
     const c = choosePlant(cell.h, density, table);
     if (!c) return null;
     // Nothing grows on the bare-rock faces.
     const slope = Math.max(Math.abs(terrain.heightAt(p.x + 6, p.z) - terrain.heightAt(p.x - 6, p.z)), Math.abs(terrain.heightAt(p.x, p.z + 6) - terrain.heightAt(p.x, p.z - 6))) / 12;
     if (slope > 0.45) return null;
+    const year = plantSeason(c.species, biome, landSeason(k, cell.lat, unixNow, relief, h), unit(cell.h, 13), unit(cell.h, 6));
+    if (year.gone) return null; // grass under the snow
     const y = h - c.height * 0.03;
     pos.set(p.x, y, p.z);
     q.setFromAxisAngle(up, c.yaw);
     scl.set(c.height * c.squash, c.height, c.height * (2 - c.squash));
-    const blossom = foliage(col, biome, c.species, cell.h) === BLOSSOM;
-    return { x: p.x, y, z: p.z, species: c.species, variant: c.variant, height: c.height, seed: cell.h, blossom, m: Float32Array.from(m4.compose(pos, q, scl).elements), c: [col.r, col.g, col.b], d: 0 };
+    const blossom = foliage(col, biome, c.species, cell.h) === BLOSSOM && !year.bare;
+    if (year.bare) { const w = 1.5 + 2.5 * (year.coats[0]?.[1] ?? 0); col.setRGB(w, w, w * 0.95); } // the wood's own colour in the open light, paler under snow
+    else for (const [hex, a] of year.coats) col.lerp(hex === SNOW ? snowColor(coat) : coat.setHex(hex), blossom ? a * 0.3 : a);
+    return { x: p.x, y, z: p.z, species: c.species, variant: c.variant, height: c.height, seed: cell.h, blossom, bare: year.bare, snowy: year.coats.some(([hex, a]) => hex === SNOW && a > 0.2), m: Float32Array.from(m4.compose(pos, q, scl).elements), c: [col.r, col.g, col.b], d: 0 };
   }
 
   function plant(x, z) {
@@ -332,7 +362,7 @@ export function buildPlants(frame, terrain) {
       if (cleared(rec)) continue;
       const lod = lodFor(rec.species, rec.d, Math.hypot(rec.x - cam.x, rec.y - cam.y, rec.z - cam.z), scale, rec.height, camHeight);
       if (!lod) continue;
-      const key = lod === "mid" ? `${rec.species}:mid` : `${rec.species}:${rec.variant}`;
+      const key = `${rec.species}${rec.bare ? "!" : ""}:${lod === "mid" ? "mid" : rec.variant}`;
       if (!lists.has(key)) lists.set(key, []);
       lists.get(key).push(rec);
     }

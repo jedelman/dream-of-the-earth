@@ -83,6 +83,7 @@ import { zoomReach, zoomStep, ZOOM_REACH, FEATHER_S, LIFT_TO } from "./zoomreach
 import { SPELLS, SPELL_S, EASE_S, KIND_COLOUR, spellWeight, shapeOf, sunAhead, turnOf, WAKES, skyState, wokeAt, spellOver } from "./shrinelore.js";
 import { buildWorldview } from "./worldview.js";
 import { skyClock, horizontal, zodiac, PLANETS, GLYPH, moonEcliptic, planetEcliptic, sunLongitude } from "./astro.js";
+import { landSeason, landKind, landLine } from "./seasons.js";
 import { pictureSize, tallLens } from "./camerawork.js";
 import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
 import { makeCreatureRecord, parseCreatureRecord, reconcile } from "./creature-record.js";
@@ -455,7 +456,7 @@ function discoverPlaces() {
   if (added) keepAtlas();
   knowBasin(ll);
   wade();
-  if (!state.ride) { seasonHere(ll); valleyHere(ll); lakeBreezeNear(ll); valleyFogNear(ll); }
+  if (!state.ride) { seasonHere(ll); landHere(ll); valleyHere(ll); lakeBreezeNear(ll); valleyFogNear(ll); }
 }
 // Valley fog (12-17): on a clear, still night the cold air drains into the valleys and fills them with fog by dawn; it
 // burns off once the sun is up. The sheet shows it (fogsheet.js); the first morning you're in it, or above it looking down
@@ -737,6 +738,19 @@ function seasonHere(ll) {
   if (key === seasonSaid) return;
   seasonSaid = key;
   if (s) logLine(seasonLine(s), "sky");
+}
+// The land's own seasons (12-28; seasons.js): what the year has done to the country you've come to, said once a stretch.
+let landSaid = "";
+function landHere(ll) {
+  if (!world || state.mode === "water") return;
+  const p = state.pos, h = world.terrain.heightAt(p.x, p.z);
+  if (h < 3) return;
+  const k = koppenAt(ll.lat, ll.lon), relief = world.terrain.reliefAt(p.x, p.z), biome = biomeFor(k, relief, ll.lat, h), s = landSeason(k, ll.lat, realNow(), relief, h), kind = landKind(biome, s);
+  window.__dream.land = { ...s, biome, kind };
+  const key = kind ? `${kind}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}` : "";
+  if (!key || key === landSaid) return;
+  landSaid = key;
+  logLine(landLine(kind, Math.round(ll.lat * 5 + ll.lon * 3)), "tree");
 }
 // Inland water (11-14): rivers and lakes are water now, not land. Walking into one, you're told which (once, until you've
 // been out of it for a while), so a river has a name where you meet it.
@@ -2360,13 +2374,13 @@ function shakeTree(rec) {
   shaken.set(rec.seed, n + 1);
   world.plants.shake(rec, simT, rec.species === "sequoiadendron" ? 0.008 : rec.species === "carnegiea" ? 0 : 0.06);
   director.play("tree", simT, treeShot(state.pos.clone(), rec), { dur: 4, blendIn: 0.7, blendOut: 1.1 });
-  logLine(treeLine(rec.species, rec.seed, rec.blossom, n), "tree");
+  logLine(treeLine(rec.species, rec.seed, rec.blossom, n, rec), "tree");
   if (rec.species === "carnegiea") { sound.squeak(1.7); return; } // ouch
   sound.rustle();
   const crown = new THREE.Vector3(rec.x, rec.y + rec.height * 0.75, rec.z), leaf = new THREE.Color(...rec.c);
   const fluff = rec.species === "ceiba" && !rec.blossom;
-  const colors = fluff ? [new THREE.Color(0xfffaf0), new THREE.Color(0xf3ecff)] : [leaf, leaf.clone().offsetHSL(0.03, 0, 0.12)];
-  bursts.emit({ at: crown, colors, n: fluff ? 30 : 22, spread: Math.max(2, rec.height * 0.3), up: 0.5, fall: fluff ? 0.5 : 1.4, life: fluff ? 7 : 5, ground: rec.y });
+  const colors = fluff || rec.snowy ? [new THREE.Color(0xfffaf0), new THREE.Color(0xf3ecff)] : rec.bare ? [new THREE.Color(0xb06a3a)] : [leaf, leaf.clone().offsetHSL(0.03, 0, 0.12)];
+  bursts.emit({ at: crown, colors, n: fluff ? 30 : rec.bare && !rec.snowy ? 2 : 22, spread: Math.max(2, rec.height * 0.3), up: 0.5, fall: fluff ? 0.5 : 1.4, life: fluff ? 7 : 5, ground: rec.y });
   if (rec.species === "cocos" || rec.species === "picea" || rec.species === "quercus") {
     sound.thud();
     bursts.emit({ at: crown, colors: [new THREE.Color(0x7a4a2a)], n: rec.species === "cocos" ? 1 : 4, spread: 2, up: 0, fall: 14, life: 4, ground: rec.y });

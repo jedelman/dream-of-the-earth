@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { KINDS, critterHomes, residentHome, idleAt, startledAt, RETURN_S, followStart, followStep, hopAlongStart, hopAlongStep, HOP_ALONG, leapAlongStart, leapAlongStep, frogMayGo, LEAP_ALONG, paddleAlongStart, paddleAlongStep, broodOf, leadAwayWanted, leadAwayStart, leadAwayStep, ducklingsAt, BROOD, SPAWN, spawnOf, shallowsNear, clumpsAt, tadpolesAt, FROGLET, frogletsAt, plopAt, FROGLET_ALONG, frogletGoesAlong, boldestFroglet, frogletAlongStart, frogletAlongStep, hopBackAt } from "./critterlife.js";
 import { biomeFor } from "./biome.js";
+import { stirring, usualTemp } from "./seasons.js";
 import { koppenAt } from "./koppen.js";
 import { curved } from "./curvature.js";
 import { BREATH } from "./breath.js";
@@ -158,9 +159,9 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   const at = (c) => {
     const p = frame.toLocal(c.lat, c.lon), h = terrain.heightAt(p.x, p.z);
     if (h < 3) return null;
-    const wet = !!terrain.wet?.(p.x, p.z);
+    const wet = !!terrain.wet?.(p.x, p.z), k = koppenAt(c.lat, c.lon), relief = terrain.reliefAt(p.x, p.z);
     const byWater = !wet && !!terrain.wet && [[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dz]) => terrain.wet(p.x + dx, p.z + dz));
-    return { p: { x: p.x, z: p.z }, h, wet, byWater, waterY: wet ? waterAt(p.x, p.z) ?? h + 1.2 : null, biomeId: biomeFor(koppenAt(c.lat, c.lon), terrain.reliefAt(p.x, p.z), c.lat, h) };
+    return { p: { x: p.x, z: p.z }, h, wet, byWater, waterY: wet ? waterAt(p.x, p.z) ?? h + 1.2 : null, biomeId: biomeFor(k, relief, c.lat, h), cold: !stirring(usualTemp(k, c.lat, Date.now() / 1000, relief, h)).frogs };
   };
   function settle(x, z) {
     const ll = frame.toLatLon(x, z);
