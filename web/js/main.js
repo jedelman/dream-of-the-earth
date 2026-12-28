@@ -83,6 +83,7 @@ import { zoomReach, zoomStep, ZOOM_REACH, FEATHER_S, LIFT_TO } from "./zoomreach
 import { SPELLS, SPELL_S, EASE_S, KIND_COLOUR, spellWeight, shapeOf, sunAhead, turnOf, WAKES, skyState, wokeAt, spellOver } from "./shrinelore.js";
 import { buildWorldview } from "./worldview.js";
 import { skyClock, horizontal, zodiac, PLANETS, GLYPH, moonEcliptic, planetEcliptic, sunLongitude } from "./astro.js";
+import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
 import { makeCreatureRecord, parseCreatureRecord, reconcile } from "./creature-record.js";
 import { sound } from "./sound.js";
 import { logLine } from "./eventlog.js";
@@ -555,12 +556,63 @@ function lookAtHalo() {
   director.play("halo", simT, (ctx, age) => ({ ...shot(ctx, age), fov }), { dur: 7, blendIn: 1.2, blendOut: 1.5 });
   return true;
 }
-/** A tap on the open sky: a ring round the Moon or the Sun, or the aurora; with both up, they take turns, the ring first. */
-function lookUp() {
-  const lights = auroraShows();
-  ringed.turn = !(lights && ringed.turn) && lookAtHalo();
-  if (!ringed.turn && lights) lookAtAurora();
+/** A tap on the open sky (d: which way): the constellation there; or else a ring round the Moon or the Sun, the aurora, and
+ *  whichever constellation stands out most, taking turns when more than one is up. */
+let skyTurnNo = -1;
+function lookUp(d = null) {
+  const light = ringed.want.by === "sun" ? sunInfo.dir : skyCache?.moon, ring = ringed.want.seen >= 0.15 && !!light;
+  const byRing = ring && d && d.x * light.x + d.y * light.y + d.z * light.z > 0.9; // within 26 degrees of it
+  const hit = !byRing && d && starsShow() ? figureAt(d, skyCache.turn) : null;
+  if (hit) return drawFigure(hit);
+  if (byRing) return lookAtHalo();
+  const up = [ring && lookAtHalo, auroraShows() && lookAtAurora, starsShow() && (() => { const f = finest(skyCache.turn, starred.f); return !!f && drawFigure(f); })];
+  for (let i = 1; i <= up.length; i++) { const k = (skyTurnNo + i) % up.length; if (up[k]) { skyTurnNo = k; return up[k](); } }
 }
+// The real stars (12-28): the sky shader draws them (stars.js says where they are). Tap a constellation and it draws
+// itself, line by line, holds a while and fades. Once a night, when they're out, the log says so and names the finest.
+const starred = { f: null, at: -Infinity, said: "", since: Infinity, looked: -Infinity, cover: 1 };
+const FIGURE_S = 11, LINES_A_S = 5;
+const figureLabel = document.createElement("div");
+figureLabel.className = "skyglyph";
+figureLabel.hidden = true;
+document.getElementById("whos").append(figureLabel);
+const starsKey = () => `${auroraNight(skyCache.lon, realNow())}:${Math.round(skyCache.lat / 4)}:${Math.round(skyCache.lon / 8)}`;
+/** Whether you could pick out a constellation: dark, not overcast, and out in the open. */
+const starsShow = () => !!world && !!skyCache?.turn && !state.realm && !state.ride && sunState?.altitude < -8 && starred.cover < 0.75 && vfog.mist < 0.5;
+function drawFigure(f) {
+  starred.f = f; starred.at = simT; starred.said = starsKey(); // you've found them: no need to be told
+  const bodies = [{ name: "The Moon", dir: skyCache.moon }, ...PLANETS.map((p, i) => ({ name: p[0].toUpperCase() + p.slice(1), dir: skyCache.planets[i] }))];
+  logLine(figureLine(f, skyCache.turn, passing(f, skyCache.turn, bodies)), "sky");
+  const m = toLocal(skyCache.turn, f.mid), flat = Math.hypot(m.x, m.z) || 1, y = Math.min(m.y, 0.94), k = Math.sqrt(1 - y * y) / flat; // not quite straight up
+  const shot = beingShot(state.pos.clone(), state.pos.clone().add(new THREE.Vector3(m.x * k, y, m.z * k).multiplyScalar(4000)));
+  const half = Math.tan(((f.reach + 5 + (m.y > y ? 12 : 0)) * Math.PI) / 180), fov = Math.min(100, Math.max(50, (2 * Math.atan(half / Math.min(1, camera.aspect)) * 180) / Math.PI));
+  director.play("stars", simT, (ctx, age) => ({ ...shot(ctx, age), fov }), { dur: 8, blendIn: 1.2, blendOut: 1.5 });
+  return true;
+}
+/** What the sky shader needs of the constellation being drawn, or null. */
+function starsTick(t, unix, ll, underwater) {
+  if (t - starred.looked > 2) {
+    starred.looked = t;
+    starred.cover = world ? weatherHere(ll.lat, ll.lon, unix).cover : 1;
+    const out = starsShow() && !underwater && starred.cover < 0.5;
+    starred.since = out ? Math.min(starred.since, t) : Infinity;
+    const best = out ? finest(skyCache.turn) : null, key = best && starsKey(); // (the first frame has no sky yet)
+    if (best && t - starred.since > 9 && key !== starred.said) { starred.said = key; logLine(starsLine(best, skyCache.turn, myName), "sky"); }
+    window.__dream.stars = { out, cover: starred.cover, finest: best?.name ?? null, up: skyCache?.turn ? () => figuresUp() : null, draw: (name) => { const f = figuresUp().find((o) => o.name === name); return !!f && drawFigure(f.f); } };
+  }
+  const age = t - starred.at, f = starred.f;
+  if (!f || age > FIGURE_S || underwater || state.realm || state.ride) { figureLabel.hidden = true; return null; }
+  const k = Math.min(1, age / 0.4, (FIGURE_S - age) / 1.8), m = toLocal(skyCache.turn, f.mid);
+  const v = new THREE.Vector3(m.x, m.y, m.z).multiplyScalar(1e5).add(camera.position).project(camera), r = canvas.getBoundingClientRect();
+  v.y -= Math.tan(((f.reach + 1.5) * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360); // under it
+  figureLabel.hidden = v.z > 1 || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95;
+  figureLabel.textContent = f.name;
+  figureLabel.style.transform = `translate(${((v.x + 1) / 2) * r.width + r.left}px, ${((1 - v.y) / 2) * r.height + r.top}px) translate(-50%, 0)`;
+  figureLabel.style.opacity = String(k);
+  return { f, drawn: age * LINES_A_S, k };
+}
+/** For checks: the constellations wholly up here now, the finest first, with where each is. */
+const figuresUp = () => allFigures.map((f) => ({ f, name: f.name, ...standing(f, skyCache.turn) })).filter((o) => o.low > 0).sort((a, b) => b.show - a.show);
 // The aurora (12-19): near the magnetic poles on dark nights, curtains of light (aurora.js works out where the oval is
 // and how busy the night; the sky shader draws it behind the clouds). The first night you see it in a stretch of
 // country, under a sky clear enough, the log says which way to look, once a night.
@@ -1039,7 +1091,7 @@ function skyNow(t, ll, simTime) {
   if (skyCache && Math.abs(t - skyCache.t) < 1 && Math.abs(ll.lat - skyCache.lat) < 0.05 && Math.abs(ll.lon - skyCache.lon) < 0.05) return skyCache;
   const clockNow = skyClock(t), dir = (b) => sunDirection(horizontal(b, t, ll.lat, ll.lon));
   const by = Object.fromEntries(clockNow.bodies.map((b) => [b.body, b]));
-  skyCache = { t, lat: ll.lat, lon: ll.lon, clock: clockNow, moon: dir(by.moon), planets: PLANETS.map((p) => dir(by[p])) };
+  skyCache = { t, lat: ll.lat, lon: ll.lon, clock: clockNow, turn: skyTurn(t, ll.lat, ll.lon), moon: dir(by.moon), planets: PLANETS.map((p) => dir(by[p])) };
   return skyCache;
 }
 /** "☉♏17 ☽♏19 ☿♏6℞ …": where each body is in the tropical zodiac, ℞ when it's retrograde. */
@@ -2154,7 +2206,7 @@ function onTap(clientX, clientY) {
   if (!allows("tap")) return; // not held in a ring (its lanes are chosen, not tapped), riding, travelling, or at the globe
   director.input(simT);
   const hit = pick(clientX, clientY);
-  if (!hit) return lookUp(); // open sky
+  if (!hit) return lookUp(tapRay.ray.direction.clone()); // open sky
   const p = state.pos, flat = (x, z) => Math.hypot(x - p.x, z - p.z), v = new THREE.Vector3();
   if (hit.kind === "self") return squeak();
   if (hit.kind === "tree") {
@@ -3816,7 +3868,7 @@ function openHelp() {
   const group = (title, rows) => [h("h3", {}, title), h("dl", {}, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))];
   maker.custom("help", [
     h("h2", {}, "How to play"),
-    ...group("Moving", [["WASD · arrows", "move and turn (on a phone, drag)"], ["Space", "jump; with Wings, take off and climb (▲)"], ["Shift", "crouch, slow and quiet (small creatures don't start); flying, go down (▼)"], ["Tap anything", "go to it; close enough, it answers"], ["E at a ley node's stones", "the light lifts you to its ring: A/D chooses a lane, E or W sets off, Space or Shift lets go"], ["A/D on a highway", "turn left or right at the next ring, where the two ley networks cross (the same again: the one after)"], ["Wheel · + − · pinch", "the camera nearer or farther (about 500 m back; a far feather, or a shrine of the soaring eye, lifts it higher)"]]),
+    ...group("Moving", [["WASD · arrows", "move and turn (on a phone, drag)"], ["Space", "jump; with Wings, take off and climb (▲)"], ["Shift", "crouch, slow and quiet (small creatures don't start); flying, go down (▼)"], ["Tap anything", "go to it; close enough, it answers"], ["Tap the night sky", "a constellation draws itself; or look up at the aurora, or a ring round the Moon"], ["E at a ley node's stones", "the light lifts you to its ring: A/D chooses a lane, E or W sets off, Space or Shift lets go"], ["A/D on a highway", "turn left or right at the next ring, where the two ley networks cross (the same again: the one after)"], ["Wheel · + − · pinch", "the camera nearer or farther (about 500 m back; a far feather, or a shrine of the soaring eye, lifts it higher)"]]),
     ...group("Touching", [["E", "touch what glints (the bottom-right prompt): trees, creatures, shrines, the water you stand in"], ["Enter", "say something to mutuals nearby"], ["P", "a picture of this moment, to share"], ["Esc", "lift a spell, or wake from a dream"], ["I", "more on the HUD (top left; or tap it)"], ["M", "sound on or off"]]),
     ...group("On a phone", [["Drag", "move and turn"], ["Tap", "go there; close enough, it answers"], ["Pinch", "the camera nearer or farther"], ["✦", "touch what glints"], ["▲ ▼", "show when they do something, and say what (jump, fly, climb; crouch, dive, step off, let go)"], ["☰", "the menus; a dot means something new came"], ["Tilt to steer (in ☰)", "tip the phone to turn, away to go, toward you to slow; a shake squeaks"]]),
     ...group("A controller", [["Left stick", "move and turn"], ["Right stick", "turn; up or down, the camera nearer or farther (or LB · RB)"], ["A", "jump; with Wings, take off and climb; in a ley node's ring, set off"], ["B", "crouch; flying, go down; on a highway, step off; in a ring, let go"], ["X · Y", "touch what glints · take a picture"], ["D-pad", "moves like the left stick (in a ley node's ring: left and right choose, up sets off)"], ["Start", "into the menus (again to leave): the D-pad walks them, A presses, B closes"], ["Back", "Esc"]]),
@@ -3840,6 +3892,7 @@ const credits = () => [
 * United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved;
 * United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.`),
   h("p", {}, "Climate: Köppen-Geiger classification, 1991–2020 (Beck et al. 2023, Scientific Data 10:724)."),
+  h("p", {}, "The stars: Wikidata (CC0). The constellations' figures are the game's own drawing of the usual ones."),
   h("p", {}, "Made with Natural Earth: rivers, lakes, places and regions (the rivers and lakes you see, and the ley nodes' and the basins' names)."),
   h("p", {}, "Ley lines: leylines-solids (Joerg Roth, Apache-2.0), after Becker & Hagens and Leland. Rendering: three.js (MIT). Sign-in: @atproto/oauth-client-browser (MIT). Artifacts are found through Constellation (microcosm); mutuals through Bluesky's public AppView."),
   h("p", {}, "Buildings: street-smarts (Jason Edelman, MIT; its Rust crates are credited in vendor/street-smarts/THIRD-PARTY.txt), after Christopher Alexander, Sara Ishikawa, Murray Silverstein et al., A Pattern Language (Oxford University Press, 1977)."),
@@ -4017,6 +4070,7 @@ function frame() {
   if (world) world.highways.overview(camera.position.y > 6000);
   if (zoom > GLOBE_AT) {
     // The whole planet.
+    figureLabel.hidden = true;
     const fxg = -Math.sin(state.heading), fzg = -Math.cos(state.heading);
     globe.showLey(seesLey());
     globe.update(view.ll, { e: fxg, n: -fzg }, zoom, new Date(unixAt(t) * 1000), camera.aspect, t);
@@ -4026,7 +4080,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }

@@ -34,6 +34,10 @@ continents the rains follow the sun: a wet season of overcast and storms in summ
 (India, the Sahel, northern Australia), and the log tells you which you've arrived in. Storms flicker with lightning,
 some of it striking the ground, and the thunder comes late by the distance (three seconds a kilometre). In the strongest storms some flashes never come down: they crawl out sideways along the cloud base, spider lightning branching across many kilometres of sky. On clear, still nights the cold air drains into the valleys, and by dawn they're full of fog: from a summit, a white sea with the ridges standing out of it; down in it, a murk where trees fade a few hundred metres off. It burns off once the sun is up. Near the magnetic poles on dark nights the aurora hangs in the sky: green curtains that fold and ripple, red above them on busy nights, which spread further south when the sun is stormy (a log line tells you which way to look, and the camera looks up). The sea, lakes and rivers mirror it, and from orbit it's a ring of green light round each magnetic pole, on the night side. Water is dark at night, and when the real Moon is up its light lies on the sea, lakes and rivers in a road of glitter, amber when it's low and silver when it's high. It lights the land too: slopes turned to it stand out blue and silver, the clouds have bright edges, and their shadows slide over the ground by moonlight. Some days and moonlit nights a ring stands round the Sun or the Moon, with a bright spot either side: thin ice high up, running ahead of cloud, and the log says how many hours off it is (tap the open sky to look). Everyone shares the same sky, flashes, fog, rings and aurora included.
 
+**Stars:** the night sky is the real one, for where your creature stands and the real time: every star you could see with
+your own eyes, in its own colour, turning round the pole, with the Milky Way behind. Tap a constellation and it draws
+itself, and the log tells you which planets are passing through.
+
 **Landmarks:** the menu at the top right carries you to a place in every biome (and a few sky views), at a
 moment with good light.
 
