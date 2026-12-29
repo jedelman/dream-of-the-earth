@@ -194,6 +194,14 @@ export const sound = {
     noise(t + 0.05, 0.5, 0.16, "bandpass", 4200, 2400, 1.4);
     for (let i = 0; i < 4; i++) tone("sine", 1500 + i * 310, 900 + i * 180, t + 0.22 + i * 0.07, 0.05, 0.05);
   },
+  /** Ice, knocked on or cracking far off: a note that falls away fast (high sounds run ahead in a sheet of ice), and its echoes. */
+  ice(quiet = false) {
+    if (!audio()) return;
+    const t = ctx.currentTime, v = quiet ? 0.07 : 0.2;
+    if (!quiet) noise(t, 0.05, 0.25, "bandpass", 1500, 700, 3);
+    for (let i = 0; i < 3; i++) tone("sine", 3200 - i * 700, 420 - i * 70, t + 0.06 + i * 0.42, 0.5 + i * 0.12, v / (1 + i * 1.4), 150);
+    tone("sine", 95, 60, t + 0.1, 1.6, v * 0.8, 52);
+  },
   /** Under water: a little run of bubbles rising, quick and bright. */
   bubble(n = 5) {
     if (!audio()) return;

@@ -2,6 +2,7 @@
 // lines the log shows. Pure, so Node can test it. Variety comes from hashes, so
 // the same tree answers the same way for everyone.
 import { hash2 } from "./plantforms.js";
+import { BEARS_CM } from "./ice.js";
 
 /** How close you need to be (metres) before a tapped thing answers. */
 export const RANGE = { building: 110, tree: 20, butterfly: 30, firefly: 14, being: 3000, artifact: 30, critter: 26, shoal: 22, coral: 9, anemone: 9, shrine: 24, find: 7, stones: 24, door: 24, waymark: 24, divide: 9 };
@@ -213,7 +214,7 @@ export function promptFor(c) {
   }
   if (c.kind === "butterfly") return `Greet the ${hueName(c.hue)} butterfly`;
   if (c.kind === "firefly") return "Cup the firefly";
-  if (c.kind === "water") return c.water === "sea" ? "Splash the sea" : `Drink from ${waterName(c)}`;
+  if (c.kind === "water") return c.water === "sea" ? "Splash the sea" : c.ice >= BEARS_CM ? "Knock on the ice" : `Drink from ${waterName(c)}`;
   if (c.kind === "find") return `Pick up the ${c.name}`;
   if (c.kind === "shrine" && c.dream) return `Enter the dream of ${c.name}`;
   if (c.kind === "shrine" && c.wake) return `Wake ${c.name}`;

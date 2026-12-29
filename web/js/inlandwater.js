@@ -9,6 +9,8 @@ import { MOON_WATER_GLSL, moonUniforms } from "./moonglsl.js";
 import { ROUGH } from "./moonlight.js";
 import { lakeTideShare } from "./tides.js";
 import { LAKE_BREEZE_KM2 } from "./weather.js";
+import { iceCm, lakeWater, riverWater, bears, BEARS_CM } from "./ice.js";
+import { koppenAt } from "./koppen.js";
 import { NEAR_M, FAR_M, BIG_RANK, waterTilesNear, parseWaterTile, riverWidth, flowSign, flowSpeed, bearingOf, densify, ribbon, lakeLevel, lakePolygons, subdivide, distToLine, inRing, signedArea } from "./inland.js";
 
 let listed = null, listing = null;
@@ -37,13 +39,16 @@ const vertexShader = /* glsl */ `
   #include <logdepthbuf_pars_vertex>
   ${CURVE_GLSL}
   attribute vec2 flow; // a river's streak speed (m/s, 0 still) and width (m); a lake's (0, how much of the tide it feels)
+  attribute float ice; // how thick its ice is, cm (ice.js)
   uniform float uTide; // the sea's rise above its mean here, m
+  varying float vIce;
   varying vec3 vWorld;
   varying vec2 vUv;
   varying vec2 vFlow;
   void main() {
     vUv = uv;
     vFlow = flow;
+    vIce = ice;
     vec4 w = modelMatrix * vec4(position, 1.0);
     // Lifted a little off the land, more with distance, so the facets don't show through.
     w.y += 1.2 + 0.0004 * length(w.xz - cameraPosition.xz);
@@ -64,8 +69,25 @@ const fragmentShader = /* glsl */ `
   varying vec3 vWorld;
   varying vec2 vUv;
   varying vec2 vFlow;
+  varying float vIce;
   ${AURORA_MIRROR_GLSL}
   ${MOON_WATER_GLSL}
+  // Ice (12-29): plates with cracks between them (the nearest of scattered points, and how much nearer than the next).
+  vec2 iceHash(vec2 c) { vec3 q = fract(vec3(c.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+  vec2 plates(vec2 p) { // x: metres-ish to the plate's edge (in cells), y: the plate's own number
+    vec2 c = floor(p), f = fract(p);
+    float d1 = 9.0, d2 = 9.0, id = 0.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 o = vec2(float(i), float(j)), h = iceHash(c + o), r = o + h - f;
+      float d = dot(r, r);
+      if (d < d1) { d2 = d1; d1 = d; id = h.x; } else if (d < d2) d2 = d;
+    }
+    return vec2(sqrt(d2) - sqrt(d1), id);
+  }
+  float drifts(vec2 p) { // 0..1, soft patches: where the wind has left the snow
+    vec2 c = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(iceHash(c).x, iceHash(c + vec2(1.0, 0.0)).x, f.x), mix(iceHash(c + vec2(0.0, 1.0)).x, iceHash(c + vec2(1.0, 1.0)).x, f.x), f.y);
+  }
   void main() {
     #include <logdepthbuf_fragment>
     vec2 p = vWorld.xz;
@@ -92,13 +114,33 @@ const fragmentShader = /* glsl */ `
       float inLane = step(0.4, fract(across)) * step(fract(across), 0.6) * step(abs(vUv.y - 0.5), 0.36);
       col = mix(col, min(col * 1.25 + 0.06, vec3(1.0)), step(0.9, ph) * inLane * (1.0 - far));
     }
+    // Ice: floes that close up as it thickens to what will bear you, then one sheet: dark clear ice, milky plates, white
+    // cracks, and snow lying where the wind left it.
+    float iced = 0.0, snowy = 0.0;
+    if (vIce > 0.0) {
+      float cover = clamp(vIce / ${BEARS_CM.toFixed(1)}, 0.0, 1.0);
+      vec2 floe = plates(p / 9.0);
+      iced = cover >= 1.0 ? 1.0 : step(floe.y, cover) * step((1.0 - cover) * 0.3, floe.x);
+      vec2 big = plates(p / 38.0 + 0.15 * vec2(sin(p.y * 0.05), cos(p.x * 0.05)));
+      float thick = clamp(vIce / 70.0, 0.0, 1.0);
+      vec3 sheet = mix(vec3(0.10, 0.36, 0.64), vec3(0.46, 0.76, 0.93), floor((0.15 + 0.5 * big.y + 0.25 * thick) * 4.0 + 0.5) / 4.0);
+      float near = 1.0 - smoothstep(150.0, 900.0, length(p - cameraPosition.xz));
+      sheet = mix(sheet, vec3(0.92, 0.98, 1.0), 0.8 * near * max(step(big.x, 0.035), 0.5 * step(floe.x, 0.05)));
+      float lie = 0.55 * drifts(p / vec2(130.0, 47.0)) + 0.45 * drifts(p / vec2(34.0, 15.0) + 7.0);
+      snowy = clamp((lie - 0.66 + 0.1 * thick) / max(fwidth(lie), 0.001) + 0.5, 0.0, 1.0) * step(0.3, thick); // hard-edged near, blended far off before it can shimmer
+      sheet = mix(sheet, mix(vec3(0.72, 0.88, 1.3), vec3(0.97, 0.96, 1.0), smoothstep(0.0, 0.3, uDay)), snowy);
+      sheet *= 0.72 + 0.28 * clamp(uSunDir.y * 2.5, 0.0, 1.0); // lower light, softer white
+      sheet = mix(sheet, uSky, (1.0 - snowy) * clamp(pow(1.0 - clamp(v.y, 0.0, 1.0), 4.0), 0.0, 0.35)); // clear ice still holds some sky
+      col = mix(col, sheet, iced);
+    }
     col = nightWater(col, uDay);
+    float open = 1.0 - iced * mix(0.55, 1.0, snowy); // how much of a mirror is left
     vec3 r = reflect(-uSunDir, n);
-    col += uSunColor * step(0.4, pow(clamp(dot(r, v), 0.0, 1.0), 90.0)) * uDay * (1.0 - far);
+    col += uSunColor * step(0.4, pow(clamp(dot(r, v), 0.0, 1.0), 90.0)) * uDay * (1.0 - far) * open;
     // The aurora, mirrored (12-20): a lake holds the curtains nearly whole; the ripples only shiver them.
-    col += auroraMirror(n, v, fres);
+    col += auroraMirror(n, v, fres) * open;
     // The Moon's road (12-22).
-    col += moonGlade(p, v, ${ROUGH.lake.toFixed(3)}, length(p - cameraPosition.xz));
+    col += moonGlade(p, v, ${ROUGH.lake.toFixed(3)}, length(p - cameraPosition.xz)) * open;
     gl_FragColor = vec4(col, 1.0);
     #include <fog_fragment>
   }`;
@@ -150,10 +192,18 @@ export function buildInland(frame, terrain) {
   const local = (ll) => { const p = frame.toLocal(ll[1], ll[0]); return [p.x, p.z]; };
   const center = frame.toLatLon(0, 0);
   const keys = listed ? waterTilesNear(center.lat, center.lon, FAR_M + 20000, listed) : [];
-  const pos = [], uv = [], idx = [], flow = [];
+  const pos = [], uv = [], idx = [], flow = [], ice = [];
+  // The season's ice (ice.js): how thick on a water like w here, worked out once for each climate and half degree.
+  const unix = Date.now() / 1000, iced = new Map();
+  const iceFor = (lat, lon, w, tag, h = 0) => {
+    const k = koppenAt(lat, lon), la = Math.round(lat * 2) / 2, key = `${k}:${la}:${tag}${k ? "" : `:${Math.round(h / 300)}`}`; // the height counts only where the map has no class
+    if (!iced.has(key)) iced.set(key, iceCm(k, la, unix, w, h));
+    return iced.get(key);
+  };
+  const riverIce = (rank) => { const w = riverWater(rank); return (x, z) => { const ll = frame.toLatLon(x, z); return iceFor(ll.lat, ll.lon, w, `r${rank}`, terrain.heightAt(x, z)); }; };
   // Appended a value at a time: a great lake (Victoria) has more vertices than push(...spread) can take as arguments.
   const append = (to, from) => { for (let k = 0; k < from.length; k++) to.push(from[k]); };
-  const add = (m) => { const base = pos.length / 3; append(pos, m.pos); append(uv, m.uv); if (m.flow) append(flow, m.flow); else for (let k = 0; k < m.uv.length; k++) flow.push(0); for (const i of m.idx) idx.push(base + i); };
+  const add = (m) => { const base = pos.length / 3; append(pos, m.pos); append(uv, m.uv); if (m.flow) append(flow, m.flow); else for (let k = 0; k < m.uv.length; k++) flow.push(0); append(ice, m.ice); for (const i of m.idx) idx.push(base + i); };
   const rivers = [], lakes = [], seen = new Set();
   const cover = boxOf(FAR_M + 300000); // inside the terrain's rings (±470 km), where heightAt knows the ground
   let riverCount = 0, flowing = 0, still = 0;
@@ -176,7 +226,7 @@ export function buildInland(frame, terrain) {
       const speed = sign ? flowSpeed(r.rank) : 0;
       for (const run of clipRuns(pts, b)) {
         const line = densify(run, Math.max(120, width));
-        const m = ribbon(line, width, terrain.heightAt, 1, speed);
+        const m = ribbon(line, width, terrain.heightAt, 1, speed, riverIce(r.rank));
         if (!m.idx.length) continue;
         add(m);
         riverCount++;
@@ -200,11 +250,15 @@ export function buildInland(frame, terrain) {
         const parts = subdivide(tri.map(([a, b, c]) => [all[a], all[b], all[c]]), 6000, far);
         if (!parts.length) continue;
         const share = lakeTideShare(Math.abs(signedArea(outer)) / 1e6 - holes.reduce((s, h) => s + Math.abs(signedArea(h)) / 1e6, 0));
-        const m = { pos: [], uv: [], idx: [], flow: [] };
-        for (const t3 of parts) for (const p of t3) { m.idx.push(m.pos.length / 3); m.pos.push(p[0], level, p[1]); m.uv.push(0, 0.5); m.flow.push(0, share); }
+        // Its ice: from the climate round its shore (the middle of up to nine places on it), since it's one water.
+        const km2 = Math.abs(signedArea(outer)) / 1e6, water = lakeWater(km2), step9 = Math.max(1, Math.floor(poly.outer.length / 9));
+        const round = poly.outer.filter((_, i) => i % step9 === 0).map(([lo, la]) => ({ k: koppenAt(la, lo), lat: la })).filter((q, _, a) => q.k || !a.some((b) => b.k));
+        const cms = round.map((q) => ({ ...q, cm: iceCm(q.k, q.lat, unix, water, level) })).sort((a, b) => a.cm - b.cm), mid = cms[cms.length >> 1];
+        const m = { pos: [], uv: [], idx: [], flow: [], ice: [] };
+        for (const t3 of parts) for (const p of t3) { m.idx.push(m.pos.length / 3); m.pos.push(p[0], level, p[1]); m.uv.push(0, 0.5); m.flow.push(0, share); m.ice.push(mid.cm); }
         add(m);
         const xs2 = outer.map((p) => p[0]), zs2 = outer.map((p) => p[1]);
-        lakes.push({ name: l.name, reservoir: l.kind === 1, level, share, area: Math.abs(signedArea(outer)) / 1e6, outer, holes, box: { minX: Math.min(...xs2), maxX: Math.max(...xs2), minZ: Math.min(...zs2), maxZ: Math.max(...zs2) } });
+        lakes.push({ name: l.name, reservoir: l.kind === 1, level, share, area: km2, ice: mid.cm, iceOf: { k: mid.k, lat: mid.lat, w: water, h: level }, outer, holes, box: { minX: Math.min(...xs2), maxX: Math.max(...xs2), minZ: Math.min(...zs2), maxZ: Math.max(...zs2) } });
       }
     }
   }
@@ -215,6 +269,7 @@ export function buildInland(frame, terrain) {
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute("flow", new THREE.Float32BufferAttribute(flow, 2));
+    geo.setAttribute("ice", new THREE.Float32BufferAttribute(ice, 1));
     geo.setIndex(idx);
     const mesh = new THREE.Mesh(geo, material);
     mesh.frustumCulled = false; // curvature moves vertices after culling would have run
@@ -238,14 +293,30 @@ export function buildInland(frame, terrain) {
   const segAt = (x, z, margin) => (buckets.get(Math.floor(x / B) * 100000 + Math.floor(z / B)) ?? []).find((s) => distToLine(x, z, s.pts) < s.r.width / 2 + margin) ?? null;
   const riverAt = (x, z, margin) => segAt(x, z, margin)?.r ?? null;
 
+  /** A river's ice at a place: { cm, of: what it was worked out from }. */
+  function riverIceAt(r, x, z) {
+    const ll = frame.toLatLon(x, z), w = riverWater(r.rank), h = terrain.heightAt(x, z);
+    return { cm: iceFor(ll.lat, ll.lon, w, `r${r.rank}`, h), of: { k: koppenAt(ll.lat, ll.lon), lat: Math.round(ll.lat * 2) / 2, w, h } };
+  }
+  const anyIce = ice.some((c) => bears(c));
+  /** The ice that would bear you at (x, z): { lake } (stand at its top), or { top } (a river's, m), or null. */
+  function frozenAt(x, z) {
+    if (!anyIce) return null;
+    const l = lakeAt(x, z);
+    if (l) return bears(l.ice) ? { lake: l } : null;
+    const r = riverAt(x, z, 0);
+    if (!r || !bears(riverIceAt(r, x, z).cm)) return null;
+    return { top: riverNear(x, z).top };
+  }
   function wadingAt(x, z, y) {
     const l = lakeAt(x, z);
-    if (l && y < l.level + 4) return { kind: "lake", name: l.name, reservoir: l.reservoir, level: l.level, share: l.share };
+    if (l && y < l.level + 4) return { kind: "lake", name: l.name, reservoir: l.reservoir, level: l.level, share: l.share, ice: l.ice, iceOf: l.iceOf };
     const s = segAt(x, z, 3);
     if (!s) return null;
     const [a, b] = s.pts; // downstream, a to b, where the river flows
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return { kind: "river", name: s.r.name, toward: s.r.flows ? Math.round(bearingOf(b[0] - a[0], b[1] - a[1])) : null, flow: s.r.flows ? { x: (b[0] - a[0]) / L, z: (b[1] - a[1]) / L, speed: s.r.speed } : null };
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, i = riverIceAt(s.r, x, z);
+    if (bears(i.cm)) return { kind: "river", name: s.r.name, toward: null, flow: null, ice: i.cm, iceOf: i.of }; // the river goes on under it, without you
+    return { ice: i.cm, iceOf: i.of, kind: "river", name: s.r.name, toward: s.r.flows ? Math.round(bearingOf(b[0] - a[0], b[1] - a[1])) : null, flow: s.r.flows ? { x: (b[0] - a[0]) / L, z: (b[1] - a[1]) / L, speed: s.r.speed } : null };
   }
   /** Whether the ground at (x, z) is under a river or a lake (so nothing grows there). */
   function wet(x, z) {
@@ -267,7 +338,7 @@ export function buildInland(frame, terrain) {
   /** The river you're in, to ride: { r (its name, rank, width, line downstream), k, t (segment k, t metres in) } or null. */
   function rideFrom(x, z, margin = 3) {
     const s = segAt(x, z, margin);
-    if (!s || !s.r.flows) return null;
+    if (!s || !s.r.flows || frozenAt(x, z)) return null;
     const L = s.r.line, a = s.pts[0], k = L.indexOf(a);
     if (k < 0) return null;
     return { r: s.r, k, t: Math.min(Math.hypot(x - a[0], z - a[1]), Math.hypot(s.pts[1][0] - a[0], s.pts[1][1] - a[1])) };
@@ -299,9 +370,9 @@ export function buildInland(frame, terrain) {
     const at = (p) => edge(p, -1) + (edge(p, 1) - edge(p, -1)) * f;
     return { name: s.r.name, rank: s.r.rank, width: s.r.width, top: at(a) + (at(b) - at(a)) * u + 1.2, cx, cz, nx, nz, across, flow: s.r.flows ? { x: ux, z: uz } : null };
   }
-  // Lake breezes (12-14): the lakes big enough to breathe one (weather.js), for the sky's shore, and the nearest of them by
+  // Lake breezes (12-14): the lakes big enough to breathe one (weather.js), for the sky's shore (none off ice), and the nearest of them by
   // its shore, to name in the log.
-  const big = lakes.filter((l) => l.area >= LAKE_BREEZE_KM2);
+  const big = lakes.filter((l) => l.area >= LAKE_BREEZE_KM2 && !bears(l.ice));
   const bigLakeAt = (x, z) => big.some((l) => x >= l.box.minX && x <= l.box.maxX && z >= l.box.minZ && z <= l.box.maxZ && inRing(x, z, l.outer) && !l.holes.some((h) => inRing(x, z, h)));
   function nearestBigLake(x, z, within = 40000) {
     let best = null, d = within;
@@ -312,5 +383,5 @@ export function buildInland(frame, terrain) {
     }
     return best;
   }
-  return { group, lines: rivers.map((r) => r.line), wadingAt, wet, nearWet, lakeAt, bigLakeAt: big.length ? bigLakeAt : null, nearestBigLake, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
+  return { group, lines: rivers.map((r) => r.line), wadingAt, frozenAt, wet, nearWet, lakeAt, bigLakeAt: big.length ? bigLakeAt : null, nearestBigLake, rideFrom, riverOnFrom, riverNear, stats: { rivers: riverCount, flowing, still, lakes: lakes.length, triangles: idx.length / 3 } };
 }
