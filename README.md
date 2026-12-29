@@ -44,6 +44,7 @@ moment with good light.
 **Seasons:** the land follows the real date. In January the north lies under snow and the oaks stand bare; they leaf out in
 spring and turn in autumn. Savannas go green with the rains and straw without them, and Mediterranean hills are green in
 winter and gold in summer.
+In the cold, lakes and rivers freeze: walk out onto one, run and let go to slide, and knock on the ice (E) to hear it answer.
 
 **Biomes:** the land is coloured by its real climate (the Köppen-Geiger map), and ground that rises above its
 surroundings turns colder, one step per 900 m. Ten charismatic trees, each its own genus and body plan, grow

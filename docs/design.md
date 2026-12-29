@@ -2958,10 +2958,34 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        Darwin, Mumbai, Hobart and the Amazon month by month; no jumps from day to day). Headless with the page's clock moved: the
        Seine in January, April, July and October, Moscow, the Alps in December and July, California in February and August,
        Darwin in January and August, Virginia now, and the globe; no page errors. Shots in `docs/shots/2026-12-28-seasons/`.
-     - **Not true to life, or not done:** snow doesn't fall, it's only there; rivers and lakes don't freeze, and there's no sea
-       ice; the atlas's map keeps its summer colours; a world keeps the season it was grown in until it regrows (every 15
+     - **Not true to life, or not done:** snow doesn't fall, it's only there; there's no sea ice (rivers and
+       lakes freeze since 12-29, below); the atlas's map keeps its summer colours; a world keeps the season it was grown in until it regrows (every 15
        km); only the oaks shed. The class map is coarse, so a high town in a warm class stays green. Frame rate on a real
        phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
+   - **Ice on lakes and rivers (built 12-29, overnight; `ice.js`, the ice in `inlandwater.js`, `iceTop`, `slide` and `iceSings` in
+     `main.js`):** the first of the seasons' "not done" list (Jason, 12-28: "Yes to seasons").
+     - **No new data.** Water follows the seasons' usual temperature, but late: a small lake by a week or two, a great one by
+       two months; running water never cools as far. Once it freezes, the ice thickens as the square root of the cold it has
+       had (Stefan's law) and melts from the top in warm weather. A lake is one water, taken from the climate round its shore;
+       a river goes by place, so one can be open downstream and frozen higher up. The climate, not the weather: the same for
+       everyone, every year.
+     - **10 cm bears you.** You walk, land and run on it, and **you slide:** let go and you glide on, turn and you drift.
+       Crouch (or tap to go somewhere) and your claws bite. Thinner ice lies in floes and you swim among them.
+     - **The look:** clear blue plates, white cracks, snow where the wind left it; dark under the Moon.
+     - **"(E) Knock on the ice":** a falling note comes back (in a sheet of ice high sounds travel fastest), and the log says how
+       thick it is and which month it usually goes out. Now and then a frozen lake sings by itself.
+     - **What follows it:** no ducks or fish where it's frozen, no river to ride or be carried by (a ride that reaches ice sets
+       you on the bank), no lake breeze off it.
+     - **My calls, not Jason's:** 10 cm, the lags, how far you slide, the look, the sounds, the words.
+     - **Verified:** 6 tests (`test/ice.test.js`: Baikal, Khövsgöl, Inari, Mendota, Ladoga, the Lena and the Moskva month by month;
+       Geneva, Titicaca, Victoria, the Rhine, the Thames and the lower Mississippi never). Real freezing dates were compared
+       from memory **(unverified)**. Headless: Khövsgöl by day, by a full moon and from 900 m, the Lena on a Pixel 7, thin ice on
+       Siljan, on and off both the lake's shore and the river's bank with real keys, and Lake Geneva and the Rhine still open;
+       no page errors. Shots in `docs/shots/2026-12-29-ice/`.
+     - **Not true to life, or not done:** Lake Superior freezes right over (it seldom does); the lower Volga stays open (the
+       class map calls it too warm); thin ice lasts only a day or two; no sea ice, and the globe's lakes don't change. A world
+       keeps the ice it was grown with. Frame rate on a real phone **unverified**. Nothing stored or sent; no new data, records,
+       lexicons or scopes.
    - **Distance tiers (11-08, Jason: "poly reduction at distance for the zoom"):**
      - **Near:** within 250 m of the camera a plant is its full shape (up to 64 triangles). Grass and moss
        draw within 400 m of the camera and have no far shape.

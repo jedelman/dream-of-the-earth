@@ -84,6 +84,7 @@ import { SPELLS, SPELL_S, EASE_S, KIND_COLOUR, spellWeight, shapeOf, sunAhead, t
 import { buildWorldview } from "./worldview.js";
 import { skyClock, horizontal, zodiac, PLANETS, GLYPH, moonEcliptic, planetEcliptic, sunLongitude } from "./astro.js";
 import { landSeason, landKind, landLine } from "./seasons.js";
+import { bears, iceGrip, slideStep, iceLine, knockLine, iceOutDays, thickText, SINGS } from "./ice.js"; // the lakes and rivers frozen over (12-29)
 import { pictureSize, tallLens } from "./camerawork.js";
 import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
 import { makeCreatureRecord, parseCreatureRecord, reconcile } from "./creature-record.js";
@@ -504,7 +505,7 @@ function moonTick(t, dt, unix, sunAlt, ll, underwater) {
     if (first) Object.assign(moonlit, moonlit.want);
     window.__dream.moonlight = { ...moonlit.want, y: dir.y, way: moonWay(dir), lit: c.moonLit, cover, hidden };
     window.__dream.moonlightOn = (on) => { moonlit.on = !!on; }; // for side-by-side checks: the land and clouds only
-    const w = waterHere();
+    const wh = waterHere(), w = wh && !bears(wh.ice) ? wh : null; // ice is land to the Moon
     if (!w && moonlit.want.land > 0.35 && dir.y > 0.08 && cover < 0.6) {
       const key = `${auroraNight(ll.lon, realNow())}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
       if (key !== moonlit.saidLand) { moonlit.saidLand = key; logLine(moonLandLine({ lit: c.moonLit, waxing: c.waxing, dir, cover }), "sky"); }
@@ -759,14 +760,25 @@ function wade() {
   if (!world || state.ride || state.realm || (state.mode !== "ground" && state.mode !== "water")) return;
   const lk = state.mode === "water" ? world.inland.lakeAt(state.pos.x, state.pos.z) : null;
   if (state.mode === "water" && !lk) return; // the sea says nothing as you swim it
-  const w = lk ? { kind: "lake", name: lk.name, reservoir: lk.reservoir, level: lk.level, swim: true } : world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y), now = realNow();
+  const w = lk ? { kind: "lake", name: lk.name, reservoir: lk.reservoir, level: lk.level, swim: true, ice: lk.ice } : world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y), now = realNow();
   if (w?.kind === "lake") { const ll = world.frame.toLatLon(state.pos.x, state.pos.z); w.warmth = lakeWarmth(ll.lat, w.level, now); }
   if (!w) { if (wading.key && now - wading.since > 60) wading.key = ""; return; }
   const key = `${w.kind}:${w.name}`;
   wading.since = now;
   if (key === wading.key) return;
   wading.key = key;
-  logLine(wadeLine(w), "note");
+  logLine(w.ice > 0 ? iceLine(w) : wadeLine(w), "note");
+}
+// Ice under you: a frozen lake sings now and then as the cold tightens it. The first time, the log says what that was.
+const singing = { at: 0, said: false, n: 0 };
+function iceSings(t) {
+  const f = state.mode === "ground" && !state.realm && !state.ride && world ? world.inland.frozenAt(state.pos.x, state.pos.z) : null;
+  if (!f?.lake || f.lake.area < 1) { singing.at = 0; return; }
+  if (!singing.at) singing.at = t + 9;
+  if (t < singing.at) return;
+  singing.at = t + 25 + ((singing.n++ * 17) % 40);
+  sound.ice(true);
+  if (!singing.said) { singing.said = true; logLine(SINGS, "note"); }
 }
 // The current carries a wader who stands still (Jason, 11-19: "Yes, fun!"); walking, even upstream, it leaves you be.
 const drift = { still: 0, said: "" };
@@ -815,6 +827,7 @@ function endFloat(how) {
     p.x = here.x + nx * (f.r.width / 2 + 6); p.z = here.z + nz * (f.r.width / 2 + 6);
     p.y = Math.max(0, world.terrain.heightAt(p.x, p.z)); state.mode = "ground";
     if (how === "end") logLine(`${f.name ? `The ${f.name}` : "The river"} slows, and sets you down on the bank.`, "note");
+    if (how === "ice") logLine(`${f.name ? `The ${f.name}` : "The river"} goes in under the ice here, and leaves you on the bank.`, "note");
   }
   state.speed = 0; state.vy = 0; scanAt = 0;
 }
@@ -831,6 +844,7 @@ function floatStep(dt) {
   let n = alongRiver(f.r.line, f.k, f.t, f.v * dt);
   if (n.end) {
     const end = f.r.line[f.r.line.length - 1], on = world.inland.riverOnFrom(end[0], end[1], f.r.name, f.r);
+    if (on && world.inland.frozenAt(on.line[0][0], on.line[0][1])) return endFloat("ice");
     if (on) { f.r = on; n = alongRiver(on.line, 0, 0, n.over); if (n.end) n = { k: 0, t: 0 }; f.info = riverHere(on, end[0], end[1]); if (on.name && on.name !== f.name) { f.name = on.name; logLine(rideLine(on.name, f.info), "note"); } }
     else { const p = state.pos; p.x = end[0]; p.z = end[1]; return endFloat(world.terrain.heightAt(end[0], end[1]) < 2 ? "sea" : "end"); }
   }
@@ -841,6 +855,7 @@ function floatStep(dt) {
   p.x = here.x + nx * f.off; p.z = here.z + nz * f.off;
   const ground = world.terrain.heightAt(p.x, p.z);
   if (ground < -2) return endFloat("sea");
+  if (world.inland.frozenAt(p.x, p.z)) return endFloat("ice");
   p.y = Math.max(ground, 0) + 0.6;
   const want2 = Math.atan2(-here.dx, -here.dz);
   state.heading += Math.atan2(Math.sin(want2 - state.heading), Math.cos(want2 - state.heading)) * Math.min(1, dt * 3);
@@ -1172,7 +1187,7 @@ async function buildWorld(lat, lon) {
   await drains;
   const inland = buildInland(frame, terrain);
   terrain.wet = inland.wet; terrain.nearWet = inland.nearWet; // plants, critters and insects keep out of the water
-  terrain.lakeAt = inland.lakeAt;
+  terrain.lakeAt = inland.lakeAt; terrain.frozen = inland.frozenAt;
   const divides = makeDivides(drainField(frame, terrain.heightAt, (la, lo) => basinIdAt(la, lo), { rivers: inland.lines, marks: allQuests().flatMap((q) => [...q.ways, q.source].map((w) => ({ lat: w.at[0], lon: w.at[1], id: q.id }))) }));
   const divideFx = buildDivides(divides, terrain.heightAt);
   const fogSheet = buildFogSheet((x, z) => { const l = inland.lakeAt(x, z); return l ? lakeTop(l) : terrain.heightAt(x, z); }); // where the night's cold air pools
@@ -1182,7 +1197,8 @@ async function buildWorld(lat, lon) {
   const plants = buildPlants(frame, terrain);
   const insects = buildInsects(frame, terrain);
   const critters = buildCritters(frame, terrain, plants, (x, z) => { const l = inland.lakeAt(x, z); return l ? lakeTop(l) : inland.wet(x, z) ? terrain.heightAt(x, z) + 1.2 : null; });
-  const fish = buildFish(frame, terrain, undefined, (x, z) => { const l = inland.lakeAt(x, z); return l ? { name: l.name || "lake", top: lakeTop(l), floor: l.level - LAKE_DEPTH } : null; }, inland.riverNear, (ll) => toOpenSea(basinAt(ll.lat, ll.lon)));
+  const fish = buildFish(frame, terrain, undefined, (x, z) => { const l = inland.lakeAt(x, z); return l && !bears(l.ice) ? { name: l.name || "lake", top: lakeTop(l), floor: l.level - LAKE_DEPTH } : null; }, (x, z, m) => { const r = inland.riverNear(x, z, m); return r && !inland.frozenAt(r.cx, r.cz) ? r : null; }, // under the ice they're out of sight
+    (ll) => toOpenSea(basinAt(ll.lat, ll.lon)));
   const shrines = buildShrines(frame, terrain);
   const finds = buildFinds(frame, terrain);
   finds.setTaken((f) => tookHere(inv, f.key, realNow())); // one you've had this moon isn't there for you
@@ -1580,7 +1596,7 @@ function modeCheck() {
 /** The floor under (x, z): the land, or in a dream its islands and bridges (no higher than a small step over y). */
 function floorUnder(x, z, y = Infinity) {
   const r = state.realm;
-  if (!r) { const h = world.terrain.heightAt(x, z), l = world.inland.lakeAt(x, z); return l ? Math.min(h, l.level - LAKE_DEPTH) : h; }
+  if (!r) { const h = world.terrain.heightAt(x, z), i = iceTop(x, z), l = world.inland.lakeAt(x, z); return i !== null ? Math.max(h, i) : l && !bears(l.ice) ? Math.min(h, l.level - LAKE_DEPTH) : h; }
   const f = floorAt(r.L, x - r.anchor.x, z - r.anchor.z, y - r.anchor.y, simT - r.t0);
   return f === -Infinity ? -Infinity : r.anchor.y + f;
 }
@@ -1680,6 +1696,17 @@ const seaY = () => (state.realm ? 0 : tide.y);
 // its share of the tide).
 const LAKE_DEPTH = 8;
 const lakeTop = (l) => l.level + 1.2 + tide.y * (l.share ?? 0);
+/** The top of the ice that would bear you at (x, z) (a frozen lake's or river's), or null (12-29). */
+function iceTop(x, z) {
+  const f = !state.realm && world ? world.inland.frozenAt(x, z) : null;
+  if (!f) return null;
+  const top = f.lake ? lakeTop(f.lake) : f.top;
+  return world.terrain.heightAt(x, z) > top + 0.3 ? null : top; // a hill standing up out of it is land
+}
+/** What the camera keeps above: the land, or the ice over it (a great lake's ground can lie far under its ice). */
+const landOrIce = (x, z) => { const h = world.terrain.heightAt(x, z), i = iceTop(x, z); return i === null ? h : Math.max(h, i); };
+/** Your way over the ground (m/s): on ice it follows your feet late, so you slide. */
+const slide = { x: 0, z: 0, on: false };
 /** The water's surface at (x, z) and the lake there, if any: { top, lake }. Out of a lake, the sea's. */
 function waterTop(x, z) {
   const l = !state.realm && world ? world.inland.lakeAt(x, z) : null;
@@ -1773,14 +1800,18 @@ function step(dt) {
   if (state.mode === "ground" && Math.abs(state.speed) > 0.1) {
     const dir = Math.sign(state.speed), d = 3;
     const rise = (floorUnder(p.x + fx * d * dir, p.z + fz * d * dir, p.y + 2) - Math.max(0, ground)) / d;
-    if (rise > 0) {
+    if (rise > 0 && !(!slide.on && iceTop(p.x + fx * d * dir, p.z + fz * d * dir) !== null)) { // the lip of the ice is no cliff
       const k = rise / sp.maxSlope;
       if (k >= 1) { stride = 0; state.speed *= 0.5; tooSteep(); }
       else stride = 1 - 0.6 * k * k;
     }
   }
-  p.x += fx * state.speed * dt * stride;
-  p.z += fz * state.speed * dt * stride;
+  // On ice you slide: let go and you glide on, turn and you drift. Crouch, and your claws bite.
+  const feet = { x: fx * state.speed * stride, z: fz * state.speed * stride };
+  slide.on = state.mode === "ground" && ground >= 0 && iceTop(p.x, p.z) !== null;
+  Object.assign(slide, slide.on && stride > 0 ? slideStep(slide, feet, iceGrip(state.crouch, !!state.target), dt) : feet);
+  p.x += slide.x * dt;
+  p.z += slide.z * dt;
   riverDrift(thrust, dt);
   p.y += state.vy * dt;
 
@@ -2420,7 +2451,7 @@ function waterHere() {
   }
   if (state.mode !== "ground") return null;
   const w = world.inland.wadingAt(p.x, p.z, p.y);
-  if (w) return { water: w.kind, name: w.name, reservoir: w.reservoir, level: w.level, x: p.x + fx * 4, y: p.y + 1.2, z: p.z + fz * 4 };
+  if (w) return { water: w.kind, name: w.name, reservoir: w.reservoir, level: w.level, ice: w.ice, iceOf: w.iceOf, x: p.x + fx * 4, y: p.y + (bears(w.ice) ? 0.2 : 1.2), z: p.z + fz * 4 };
   if (p.y > 2.5) return null;
   // On a beach: the sea within thirty metres, ahead of you first, then to either side and behind.
   for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
@@ -2435,6 +2466,13 @@ function waterHere() {
  */
 let splashes = 0;
 function touchWater(c) {
+  if (bears(c.ice)) {
+    sound.ice();
+    bursts.emit({ at: new THREE.Vector3(c.x, c.y, c.z), colors: [new THREE.Color(0xffffff), new THREE.Color(0xd8f0ff)], n: 14, spread: 1.4, up: 3, fall: 12, life: 0.9, ground: c.y - 0.2 });
+    const o = c.iceOf, now = realNow();
+    logLine(knockLine({ kind: c.water, name: c.name, reservoir: c.reservoir, ice: c.ice }, iceOutDays(o.k, o.lat, now, o.w, c.ice, o.h), now), "note");
+    return;
+  }
   sound.splash();
   bursts.emit({ at: new THREE.Vector3(c.x, c.y, c.z), colors: [new THREE.Color(0xffffff), new THREE.Color(0xbfeaff), new THREE.Color(0x7fd6e8)], n: 28, spread: 2.2, up: 6, fall: 12, life: 1.4, ground: c.y - 0.5 });
   const ll = world.frame.toLatLon(state.pos.x, state.pos.z), here = [ll.lat, ll.lon];
@@ -3759,7 +3797,8 @@ function updateHud() {
     const ll = world.frame.toLatLon(state.pos.x, state.pos.z), ground = world.terrain.heightAt(state.pos.x, state.pos.z);
     const k = koppenAt(ll.lat, ll.lon), biome = biomeFor(k, world.terrain.reliefAt(state.pos.x, state.pos.z), ll.lat, ground);
     const wt = waterTop(state.pos.x, state.pos.z), lakeName = wt.lake && state.mode === "water" ? (wt.lake.name || (wt.lake.reservoir ? "the reservoir" : "the lake")).toUpperCase() : null;
-    const where = state.realm ? REALMS[state.realm.kind].name.toUpperCase() : lakeName ? `${lakeName} · ${Math.round(wt.lake.level - floorUnder(state.pos.x, state.pos.z))} M DEEP` : ground < 0 ? `THE SEA · ${Math.round(-ground)} M DEEP` : biome.toUpperCase();
+    const under = state.mode === "ground" && slide.on ? world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y) : null, iceHere = under && bears(under.ice) ? `${(under.name || (under.kind === "river" ? "the river" : "the lake")).toUpperCase()} · ${thickText(under.ice).toUpperCase()} OF ICE` : null;
+    const where = state.realm ? REALMS[state.realm.kind].name.toUpperCase() : lakeName ? `${lakeName} · ${Math.round(wt.lake.level - floorUnder(state.pos.x, state.pos.z))} M DEEP` : iceHere ? iceHere : ground < 0 ? `THE SEA · ${Math.round(-ground)} M DEEP` : biome.toUpperCase();
     const height = state.realm ? "DREAMING" : state.mode === "water" ? (state.pos.y < wt.top - 3 ? `${Math.round(wt.top - state.pos.y)} M DOWN` : "AFLOAT") : state.mode === "air" ? `${Math.round(state.pos.y - topOf(world, state.pos.x, state.pos.z))} M UP` : "ON THE GROUND";
     const quiet = placeQuiet(`${where}|${state.realm ? "dream" : state.mode}`);
     const cp = compassNow();
@@ -4045,6 +4084,7 @@ function frame() {
   simT = t;
   spellsTick(); // the spells' clock has moved: any that have run their course end here, not when something reads them
   bursts.update(dt);
+  iceSings(t);
   pigeonFx.update(dt, t);
   if (world && cairnsWorld !== world) { cairns.place(world); cairnsWorld = world; artifactsAt = -Infinity; } // regrown: re-place, then look again
   if (people.viewer && world && !rebuilding && simT - artifactsAt > 90) refreshArtifacts();
@@ -4153,7 +4193,7 @@ function worldView(dt, t) {
   fadeCreature(1 - 0.85 * eyes);
   const eye = eyeLocal.clone().multiplyScalar(creature.size).multiply(sh).applyAxisAngle(UP_AXIS, state.heading);
   const lakeDive = underLake();
-  director.update({ t, dt, subject: creature.group.position, heading: state.heading, mode: state.mode, speed01: Math.min(1, Math.abs(state.speed) / sp.fly), riding: false, rig: cameraRig(), heightAt: lakeDive ? floorUnder : world.terrain.heightAt, ceil: lakeDive ? lakeCeil(state.pos.x, state.pos.z) : null, goal, sunDir: sunInfo.dir, gold: sunInfo.gold, scale: creature.size * sh.y, eyes, eye });
+  director.update({ t, dt, subject: creature.group.position, heading: state.heading, mode: state.mode, speed01: Math.min(1, Math.abs(state.speed) / sp.fly), riding: false, rig: cameraRig(), heightAt: lakeDive ? floorUnder : landOrIce, ceil: lakeDive ? lakeCeil(state.pos.x, state.pos.z) : null, goal, sunDir: sunInfo.dir, gold: sunInfo.gold, scale: creature.size * sh.y, eyes, eye });
   cameraSpell();
   const underwater = camera.position.y < waterTop(camera.position.x, camera.position.z).top && floorUnder(camera.position.x, camera.position.z) < camera.position.y;
   return { ll: world.frame.toLatLon(p.x, p.z), pos: p, underwater };
@@ -4183,7 +4223,7 @@ function rideView(dt, t) {
 }
 
 // ---- Boot ----
-window.__dream = { divides: () => { const D = world.divides, p = state.pos, n = D?.nearest(p.x, p.z, 20000), ll = n && world.frame.toLatLon(n.x, n.z), s = n && D.sidesOf(n); return { lines: D?.lines.length ?? 0, points: D?.lines.reduce((a, l) => a + l.length, 0) ?? 0, side: basinOfId(D?.sideAt(p.x, p.z))?.key ?? null, tiles: basinAt(world.frame.toLatLon(p.x, p.z).lat, world.frame.toLatLon(p.x, p.z).lon)?.key ?? null, nearest: n && { d: n.d, x: n.x, z: n.z, y: world.terrain.heightAt(n.x, n.z), ux: n.ux, uz: n.uz, lat: ll.lat, lon: ll.lon, left: basinOfId(s.left)?.key ?? null, right: basinOfId(s.right)?.key ?? null }, triangles: world.divideFx.triangles, shown: world.divideFx.group.visible }; }, interchanges: () => ({ inWorld: world.highways.braids.map((b) => ({ lat: b.lat, lon: b.lon, r: Math.round(b.r), y: Math.round(b.y), d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z)) })).sort((a, b) => a.d - b.d), ahead: rideFx.interchangeState() }), seed, stats, genes, spawn, seaLevel: () => tide.y, kept: () => ({ keep, carry, mapping, sending }), mode: () => ({ ...modeSnap(), refused: [...modes.refused], conflicts: modes.conflicts }), pad: () => ({ turn: pad.last?.turn ?? 0, thrust: pad.last?.thrust ?? 0, held: [...pad.held], using: pad.using }), input: () => input(), actions: () => acts, inv: () => inv, been: () => been, travelTo: (a) => travelTo(a), travelToPlace: (k) => travelToShrine(k), takePicture: () => takePicture(), hereUrl: () => hereUrl(), rhizome: () => { const z = rhiz(); return { R: z.R, filled: z.filled, fx: { ...z.fx, powers: [...z.fx.powers], deeper: [...z.fx.deeper], looks: [...z.fx.looks] }, view: z.R && (() => { const v = viewOf(z.R, z.filled); return { visible: [...v.visible], fillable: [...v.fillable], woken: [...v.woken] }; })() }; }, setGem: (i) => setGem(i), zoomNow: () => zoom, zoomBy: (f) => zoomBy(f), realm: () => state.realm && { kind: state.realm.kind, got: state.realm.got.size, lights: state.realm.L.lights.length, gemOut: state.realm.gemOut, L: state.realm.L, anchor: state.realm.anchor, t: simT - state.realm.t0 }, enterDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); if (s) enterDream(s); }, canDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); return !!s && canDream(s); }, landPigeon: (p) => landPigeon(p), pigeonOnScreen: () => pigeonFx.positions().map((v) => { const q = v.clone().project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, Math.round(v.distanceTo(camera.position))]; }), pigeonsAround: () => flying.list.length, pillars: () => world.highways.pillars.map((pl) => { const dx = pl.x - camera.position.x, dz = pl.z - camera.position.z, foot = Math.max(0, world.terrain.heightAt(pl.x, pl.z)), q = new THREE.Vector3(pl.x, foot + Math.min(150, (pl.top - foot) / 2) - (dx * dx + dz * dz) / TWO_R, pl.z).project(camera); return { name: nodeTitle(pl.node), x: pl.x, z: pl.z, d: Math.round(Math.hypot(pl.x - state.pos.x, pl.z - state.pos.z)), foot: Math.round(foot), top: Math.round(pl.top), glow: Math.round(pl.mat.opacity * 100) / 100, screen: [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000, q.z < 1] }; }).sort((a, b) => a.d - b.d), reefHomes: (r = 40) => world.fish.reefHomes(state.pos.x, state.pos.y, state.pos.z, r).map((h) => ({ ...h, d: Math.round(Math.hypot(h.x - state.pos.x, h.y - state.pos.y, h.z - state.pos.z) * 10) / 10, screen: h.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })).sort((a, b) => a.d - b.d), cleaners: () => world.fish.stations(state.pos.x, state.pos.y, state.pos.z, 80, simT).map((s) => ({ ...s, d: Math.round(Math.hypot(s.x - state.pos.x, s.y - state.pos.y, s.z - state.pos.z) * 10) / 10, screen: s.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })), myReach: () => myReach(), critterFollower: () => { const f = world.critters.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, d: Math.round(Math.hypot(f.x - state.pos.x, f.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, touchCritter: (key) => touchCritter(key), ponds: () => world.critters.ponds().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), broods: () => world.critters.broods().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), riverFish: (r = 400) => world.fish.riverFish(state.pos.x, state.pos.z, r, unixAt(simT)).map((f) => { const q = new THREE.Vector3(f.x, f.top, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), shoalFollower: () => { const f = world.fish.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, born: () => born, body: () => body(), finds: () => world.finds.all(), pickUp: (key) => pickUp(world.finds.all().find((f) => f.key === key)), wearIt: (k, on = true) => changeWorn(k, on), seesLey: () => seesLey(), triangles: creature.triangles, editor: () => editor, editing: () => editing, shrines: () => world.shrines.all(), doors: () => world.doors.all(), atlas: () => ({ ...found }), atlasMap: () => atlasView.state(), quests: () => ({ ways: { ...been.ways }, springs: { ...been.springs } }), waymarks: () => world.waymarks.all(), tide: () => { const l = world.frame.toLatLon(state.pos.x, state.pos.z), td = tideNow(realNow(), l.lat, l.lon); return { ...td, line: tideLine(td) }; }, interact: () => interact(), inland: () => world && { ...world.inland.stats, here: world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y) }, compass: () => { const c = compassNow(); return c && { kind: c.t.kind, i: c.t.i ?? null, km: Math.round(c.d / 100) / 10, arrow: arrow(c.rel) }; }, spells: () => Object.fromEntries(Object.entries(spells).map(([k, v]) => [k, v && v.id])), testSpell: (id) => castSpell({ key: "test", spell: id, x: state.pos.x, y: state.pos.y + 3, z: state.pos.z }), endSpells, ready: false, frames: 0, state, objects: { sea: sea.mesh }, world: () => world, detail, pickAt: (x, y) => pick(x, y)?.kind ?? null, viewAs: (handle) => lookAs(handle, false), cairns: () => cairns, maker: () => maker, artifacts: () => artifacts.map((a) => ({ uri: a.uri, handle: a.handle, note: a.note, own: a.own })), pickGlobe: (x, y) => { const r = canvas.getBoundingClientRect(), h = globe.pick(x - r.left, y - r.top, r.width, r.height); return h ? (h.cairn ? `cairn:${h.cairn.handle}` : `mutual:${h.mutual.handle}`) : null; }, flock: () => [...who.values()].map((w) => ({ handle: w.handle, kind: w.intent.kind, genes: w.intent.creature.genes })), sharing: () => ({ ...share, last: share.last && share.last.kind }), everywhere: () => everywhere.map((a) => ({ uri: a.uri, handle: a.handle, lat: a.lat, lon: a.lon })), reach: () => ({ n: reach.length, lit: lit.map((c) => c.kind), focus: focus && { kind: focus.kind, key: focus.key, d: Math.round(focus.d) }, prompt: shownPrompt }) };
+window.__dream = { ice: () => ({ here: world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y), top: iceTop(state.pos.x, state.pos.z), slide: { ...slide }, mode: state.mode }), divides: () => { const D = world.divides, p = state.pos, n = D?.nearest(p.x, p.z, 20000), ll = n && world.frame.toLatLon(n.x, n.z), s = n && D.sidesOf(n); return { lines: D?.lines.length ?? 0, points: D?.lines.reduce((a, l) => a + l.length, 0) ?? 0, side: basinOfId(D?.sideAt(p.x, p.z))?.key ?? null, tiles: basinAt(world.frame.toLatLon(p.x, p.z).lat, world.frame.toLatLon(p.x, p.z).lon)?.key ?? null, nearest: n && { d: n.d, x: n.x, z: n.z, y: world.terrain.heightAt(n.x, n.z), ux: n.ux, uz: n.uz, lat: ll.lat, lon: ll.lon, left: basinOfId(s.left)?.key ?? null, right: basinOfId(s.right)?.key ?? null }, triangles: world.divideFx.triangles, shown: world.divideFx.group.visible }; }, interchanges: () => ({ inWorld: world.highways.braids.map((b) => ({ lat: b.lat, lon: b.lon, r: Math.round(b.r), y: Math.round(b.y), d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z)) })).sort((a, b) => a.d - b.d), ahead: rideFx.interchangeState() }), seed, stats, genes, spawn, seaLevel: () => tide.y, kept: () => ({ keep, carry, mapping, sending }), mode: () => ({ ...modeSnap(), refused: [...modes.refused], conflicts: modes.conflicts }), pad: () => ({ turn: pad.last?.turn ?? 0, thrust: pad.last?.thrust ?? 0, held: [...pad.held], using: pad.using }), input: () => input(), actions: () => acts, inv: () => inv, been: () => been, travelTo: (a) => travelTo(a), travelToPlace: (k) => travelToShrine(k), takePicture: () => takePicture(), hereUrl: () => hereUrl(), rhizome: () => { const z = rhiz(); return { R: z.R, filled: z.filled, fx: { ...z.fx, powers: [...z.fx.powers], deeper: [...z.fx.deeper], looks: [...z.fx.looks] }, view: z.R && (() => { const v = viewOf(z.R, z.filled); return { visible: [...v.visible], fillable: [...v.fillable], woken: [...v.woken] }; })() }; }, setGem: (i) => setGem(i), zoomNow: () => zoom, zoomBy: (f) => zoomBy(f), realm: () => state.realm && { kind: state.realm.kind, got: state.realm.got.size, lights: state.realm.L.lights.length, gemOut: state.realm.gemOut, L: state.realm.L, anchor: state.realm.anchor, t: simT - state.realm.t0 }, enterDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); if (s) enterDream(s); }, canDream: (key) => { const s = world.shrines.all().find((q) => q.key === key); return !!s && canDream(s); }, landPigeon: (p) => landPigeon(p), pigeonOnScreen: () => pigeonFx.positions().map((v) => { const q = v.clone().project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, Math.round(v.distanceTo(camera.position))]; }), pigeonsAround: () => flying.list.length, pillars: () => world.highways.pillars.map((pl) => { const dx = pl.x - camera.position.x, dz = pl.z - camera.position.z, foot = Math.max(0, world.terrain.heightAt(pl.x, pl.z)), q = new THREE.Vector3(pl.x, foot + Math.min(150, (pl.top - foot) / 2) - (dx * dx + dz * dz) / TWO_R, pl.z).project(camera); return { name: nodeTitle(pl.node), x: pl.x, z: pl.z, d: Math.round(Math.hypot(pl.x - state.pos.x, pl.z - state.pos.z)), foot: Math.round(foot), top: Math.round(pl.top), glow: Math.round(pl.mat.opacity * 100) / 100, screen: [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000, q.z < 1] }; }).sort((a, b) => a.d - b.d), reefHomes: (r = 40) => world.fish.reefHomes(state.pos.x, state.pos.y, state.pos.z, r).map((h) => ({ ...h, d: Math.round(Math.hypot(h.x - state.pos.x, h.y - state.pos.y, h.z - state.pos.z) * 10) / 10, screen: h.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })).sort((a, b) => a.d - b.d), cleaners: () => world.fish.stations(state.pos.x, state.pos.y, state.pos.z, 80, simT).map((s) => ({ ...s, d: Math.round(Math.hypot(s.x - state.pos.x, s.y - state.pos.y, s.z - state.pos.z) * 10) / 10, screen: s.fish.map((f) => { const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1]; }) })), myReach: () => myReach(), critterFollower: () => { const f = world.critters.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, d: Math.round(Math.hypot(f.x - state.pos.x, f.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, touchCritter: (key) => touchCritter(key), ponds: () => world.critters.ponds().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), broods: () => world.critters.broods().map((b) => { const q = new THREE.Vector3(b.x, b.y, b.z).project(camera); return { ...b, d: Math.round(Math.hypot(b.x - state.pos.x, b.z - state.pos.z) * 10) / 10, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), riverFish: (r = 400) => world.fish.riverFish(state.pos.x, state.pos.z, r, unixAt(simT)).map((f) => { const q = new THREE.Vector3(f.x, f.top, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }), shoalFollower: () => { const f = world.fish.follower; if (!f) return null; const q = new THREE.Vector3(f.x, f.y, f.z).project(camera); return { ...f, screen: [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100, q.z < 1] }; }, born: () => born, body: () => body(), finds: () => world.finds.all(), pickUp: (key) => pickUp(world.finds.all().find((f) => f.key === key)), wearIt: (k, on = true) => changeWorn(k, on), seesLey: () => seesLey(), triangles: creature.triangles, editor: () => editor, editing: () => editing, shrines: () => world.shrines.all(), doors: () => world.doors.all(), atlas: () => ({ ...found }), atlasMap: () => atlasView.state(), quests: () => ({ ways: { ...been.ways }, springs: { ...been.springs } }), waymarks: () => world.waymarks.all(), tide: () => { const l = world.frame.toLatLon(state.pos.x, state.pos.z), td = tideNow(realNow(), l.lat, l.lon); return { ...td, line: tideLine(td) }; }, interact: () => interact(), inland: () => world && { ...world.inland.stats, here: world.inland.wadingAt(state.pos.x, state.pos.z, state.pos.y) }, compass: () => { const c = compassNow(); return c && { kind: c.t.kind, i: c.t.i ?? null, km: Math.round(c.d / 100) / 10, arrow: arrow(c.rel) }; }, spells: () => Object.fromEntries(Object.entries(spells).map(([k, v]) => [k, v && v.id])), testSpell: (id) => castSpell({ key: "test", spell: id, x: state.pos.x, y: state.pos.y + 3, z: state.pos.z }), endSpells, ready: false, frames: 0, state, objects: { sea: sea.mesh }, world: () => world, detail, pickAt: (x, y) => pick(x, y)?.kind ?? null, viewAs: (handle) => lookAs(handle, false), cairns: () => cairns, maker: () => maker, artifacts: () => artifacts.map((a) => ({ uri: a.uri, handle: a.handle, note: a.note, own: a.own })), pickGlobe: (x, y) => { const r = canvas.getBoundingClientRect(), h = globe.pick(x - r.left, y - r.top, r.width, r.height); return h ? (h.cairn ? `cairn:${h.cairn.handle}` : `mutual:${h.mutual.handle}`) : null; }, flock: () => [...who.values()].map((w) => ({ handle: w.handle, kind: w.intent.kind, genes: w.intent.creature.genes })), sharing: () => ({ ...share, last: share.last && share.last.kind }), everywhere: () => everywhere.map((a) => ({ uri: a.uri, handle: a.handle, lat: a.lat, lon: a.lon })), reach: () => ({ n: reach.length, lit: lit.map((c) => c.kind), focus: focus && { kind: focus.kind, key: focus.key, d: Math.round(focus.d) }, prompt: shownPrompt }) };
 if (film) {
   window.__dream.filmStart = () => { film.ms = performance.now(); film.base = Date.now() - film.ms; film.manual = true; };
   window.__dream.filmStep = (n = 1) => { if (n === 0) frame(); for (let k = 0; k < n; k++) { film.ms += 1000 / film.fps; frame(); } }; // 0: draw this moment again
@@ -4264,7 +4304,7 @@ function boot(w) {
   const ground = w.terrain.heightAt(state.pos.x, state.pos.z);
   // In the air over land (the opening shot cranes down onto you); afloat, born in the sea.
   const lake = w.inland.lakeAt(state.pos.x, state.pos.z), top = topOf(w, state.pos.x, state.pos.z);
-  state.pos.y = born === "sea" && altParam === null && (ground < 0 || lake) ? top - FLOAT_M : top + (altParam !== null ? Math.max(5, Number(altParam)) : wings() > 0 ? 350 : 40);
+  state.pos.y = born === "sea" && altParam === null && (ground < 0 || (lake && !bears(lake.ice))) ? top - FLOAT_M : top + (altParam !== null ? Math.max(5, Number(altParam)) : wings() > 0 ? 350 : 40);
   establishing(); // the opening shot: a crane down onto you
   setStatus(w.terrain.failed ? `${w.terrain.failed} elevation tiles didn't load; that ground is drawn at sea level` : "");
   // ?ride=N starts on highway N, halfway along (a shortcut for trying the ride).

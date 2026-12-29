@@ -159,6 +159,7 @@ export function buildCritters(frame, terrain, plants, waterAt = () => null) {
   const at = (c) => {
     const p = frame.toLocal(c.lat, c.lon), h = terrain.heightAt(p.x, p.z);
     if (h < 3) return null;
+    if (terrain.frozen?.(p.x, p.z)) return null; // nobody lives on the ice (12-29): the ducks have gone to find open water
     const wet = !!terrain.wet?.(p.x, p.z), k = koppenAt(c.lat, c.lon), relief = terrain.reliefAt(p.x, p.z);
     const byWater = !wet && !!terrain.wet && [[30, 0], [-30, 0], [0, 30], [0, -30]].some(([dx, dz]) => terrain.wet(p.x + dx, p.z + dz));
     return { p: { x: p.x, z: p.z }, h, wet, byWater, waterY: wet ? waterAt(p.x, p.z) ?? h + 1.2 : null, biomeId: biomeFor(k, relief, c.lat, h), cold: !stirring(usualTemp(k, c.lat, Date.now() / 1000, relief, h)).frogs };

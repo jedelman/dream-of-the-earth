@@ -118,9 +118,10 @@ export function densify(pts, step) {
 /**
  * A river as a ribbon on the ground: positions (x, y, z), uvs (metres along, 0..1 across) and triangle indices. Points
  * where the ground is at or below `seaY` (the sea has the river by then) are left out, which can cut it in pieces.
+ * iceAt(x, z): how thick its ice is there (cm), kept for each point.
  */
-export function ribbon(pts, width, heightAt, seaY = 1, speed = 0) {
-  const pos = [], uv = [], idx = [], flow = [];
+export function ribbon(pts, width, heightAt, seaY = 1, speed = 0, iceAt = null) {
+  const pos = [], uv = [], idx = [], flow = [], ice = [];
   const half = width / 2;
   let along = 0, prevOk = false;
   for (let k = 0; k < pts.length; k++) {
@@ -139,11 +140,12 @@ export function ribbon(pts, width, heightAt, seaY = 1, speed = 0) {
       pos.push(x + nx, Math.max(hl, seaY), z + nz, x - nx, Math.max(hr, seaY), z - nz);
       uv.push(along, 0, along, 1);
       flow.push(speed, width, speed, width);
+      if (iceAt) { const c = iceAt(x, z); ice.push(c, c); }
       if (prevOk) idx.push(v - 2, v, v - 1, v - 1, v, v + 1);
     }
     prevOk = ok;
   }
-  return { pos, uv, idx, flow };
+  return { pos, uv, idx, flow, ice };
 }
 
 /** A lake's water level from heights round its shore: low, but not the lowest (a shore sample can fall in a gully). */
