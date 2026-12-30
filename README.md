@@ -36,7 +36,9 @@ some of it striking the ground, and the thunder comes late by the distance (thre
 
 **Stars:** the night sky is the real one, for where your creature stands and the real time: every star you could see with
 your own eyes, in its own colour, turning round the pole, with the Milky Way behind. Tap a constellation and it draws
-itself, and the log tells you which planets are passing through.
+itself, and the log tells you which planets are passing through. Shooting stars fall, a few on any dark night and many on the
+real showers' nights (the Quadrantids in January, the Perseids in August, the Geminids in December), all from one place in the
+sky. Tap one before it fades and your creature makes a wish.
 
 **Landmarks:** the menu at the top right carries you to a place in every biome (and a few sky views), at a
 moment with good light.

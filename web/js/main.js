@@ -87,6 +87,7 @@ import { landSeason, landKind, landLine } from "./seasons.js";
 import { bears, iceGrip, slideStep, iceLine, knockLine, iceOutDays, thickText, SINGS } from "./ice.js"; // the lakes and rivers frozen over (12-29)
 import { pictureSize, tallLens } from "./camerawork.js";
 import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
+import { SLOT, TRAIN, MOST, meteorsIn, seenFrom, falling, busiest, soon, showerLine, soonLine, firstLine, wishLine, wishedOn } from "./meteors.js";
 import { makeCreatureRecord, parseCreatureRecord, reconcile } from "./creature-record.js";
 import { sound } from "./sound.js";
 import { logLine } from "./eventlog.js";
@@ -563,12 +564,13 @@ function lookAtHalo() {
  *  whichever constellation stands out most, taking turns when more than one is up. */
 let skyTurnNo = -1;
 function lookUp(d = null) {
+  if (d && wish(d)) return;
   const light = ringed.want.by === "sun" ? sunInfo.dir : skyCache?.moon, ring = ringed.want.seen >= 0.15 && !!light;
   const byRing = ring && d && d.x * light.x + d.y * light.y + d.z * light.z > 0.9; // within 26 degrees of it
   const hit = !byRing && d && starsShow() ? figureAt(d, skyCache.turn) : null;
   if (hit) return drawFigure(hit);
   if (byRing) return lookAtHalo();
-  const up = [ring && lookAtHalo, auroraShows() && lookAtAurora, starsShow() && (() => { const f = finest(skyCache.turn, starred.f); return !!f && drawFigure(f); })];
+  const up = [ring && lookAtHalo, auroraShows() && lookAtAurora, starsShow() && (() => { const f = finest(skyCache.turn, starred.f); return !!f && drawFigure(f); }), starsShow() && fell.now && lookAtShower];
   for (let i = 1; i <= up.length; i++) { const k = (skyTurnNo + i) % up.length; if (up[k]) { skyTurnNo = k; return up[k](); } }
 }
 // The real stars (12-28): the sky shader draws them (stars.js says where they are). Tap a constellation and it draws
@@ -613,6 +615,62 @@ function starsTick(t, unix, ll, underwater) {
   figureLabel.style.transform = `translate(${((v.x + 1) / 2) * r.width + r.left}px, ${((1 - v.y) / 2) * r.height + r.top}px) translate(-50%, 0)`;
   figureLabel.style.opacity = String(k);
   return { f, drawn: age * LINES_A_S, k };
+}
+// Shooting stars (12-30): meteors.js works out which fall over the country round here, and the sky shader draws them. Tap one
+// (or where it just was) and you wish on it. On a shower's night the log says so, and a few nights before.
+const fell = { slots: new Map(), at: "", lately: [], now: null, looked: -Infinity, since: Infinity, said: "", saidFirst: "" };
+/** What the sky shader needs of the ones falling now, the brightest first. unix: the real clock itself, so a star that lasts a
+ *  second falls at the same moment for everyone. */
+function meteorTick(t, unix, ll, underwater) {
+  if (underwater || state.realm || state.ride || !skyCache?.turn || sunState.altitude > -4) { fell.lately.length = 0; fell.now = null; fell.since = Infinity; return []; }
+  const here = `${Math.round(ll.lat * 2)}:${Math.round(ll.lon * 2)}`, slot = Math.floor(unix / SLOT);
+  if (here !== fell.at) { fell.at = here; fell.slots.clear(); }
+  for (const k of fell.slots.keys()) if (k < slot - 4 || k > slot) fell.slots.delete(k);
+  for (let k = slot - 4; k <= slot; k++) if (!fell.slots.has(k)) fell.slots.set(k, meteorsIn(k, ll.lat, ll.lon));
+  // (skyCache's turn is up to a second or 5 km old: nothing to the stars, a jump for something 100 km off)
+  const out = [], turn = skyTurn(unix, ll.lat, ll.lon), high = Math.max(0, camera.position.y / 1000), eye = new THREE.Vector3();
+  for (const ms of fell.slots.values()) for (const m of ms) {
+    const f = falling(m, unix);
+    if (!f) continue;
+    const s = seenFrom(m, turn, high);
+    if (!s || s.light < 0.08) continue;
+    out.push({ ...s, ...f, km: m.km });
+    if (!m.seen) eye.copy(s.b).multiplyScalar(1e5).add(camera.position).project(camera); // is it on the screen?
+    if (!m.seen && eye.z < 1 && Math.abs(eye.x) < 0.95 && Math.abs(eye.y) < 0.95) { m.seen = true; fell.lately.push({ m, a: s.a, b: s.b, light: s.light, t }); }
+  }
+  while (fell.lately.length && t - fell.lately[0].t > TRAIN + 3) fell.lately.shift();
+  if (t - fell.looked > 2) {
+    fell.looked = t;
+    fell.now = busiest(unix, turn);
+    const out1 = starsShow() && starred.cover < 0.5, next = soon(unix, ll.lat);
+    fell.since = out1 ? Math.min(fell.since, t) : Infinity;
+    if (t - fell.since > 20) { // after the stars' own line
+      const key = `${fell.now ? "now" : "soon"}:${(fell.now ?? next)?.s.key}:${starsKey()}`;
+      if ((fell.now || next) && key !== fell.said) { fell.said = key; logLine(fell.now ? showerLine(fell.now, toLocal(turn, fell.now.s.v), myName, unix) : soonLine(next), "sky"); }
+    }
+  }
+  const first = fell.lately.find((o) => o.light > 0.45);
+  if (first && starsShow() && starred.cover < 0.5 && !fell.now && fell.saidFirst !== starsKey()) { fell.saidFirst = starsKey(); logLine(firstLine(first.b), "sky"); }
+  window.__dream.meteors = { falling: out.length, list: out, lately: fell.lately, shower: fell.now && { name: fell.now.s.name, rate: fell.now.rate }, soon: soon(unix, ll.lat)?.s.name ?? null, look: lookAtShower };
+  return out.sort((p, q) => q.light - p.light).slice(0, MOST);
+}
+/** A tap toward d on one that has just fallen: a wish. */
+function wish(d) {
+  const o = starsShow() ? wishedOn(d, fell.lately) : null;
+  if (!o) return false;
+  fell.lately.splice(fell.lately.indexOf(o), 1);
+  sound.glow();
+  bursts.emit({ at: state.pos.clone().add(new THREE.Vector3(0, 4 * creature.size, 0)), colors: [new THREE.Color(0xfff3b0), new THREE.Color(0x9ff0d0), new THREE.Color(0xffffff)], n: 18, spread: 2, up: 3, fall: 0.8, life: 2 });
+  logLine(wishLine(o.m, myName), "sky");
+  return true;
+}
+/** The camera looks up at a shower a while, wide, a little to one side of where it comes from (there the streaks are longer). */
+function lookAtShower() {
+  if (!fell.now) return false;
+  const d = toLocal(skyCache.turn, fell.now.s.v), b = Math.atan2(d.x, -d.z) + 0.6, e = Math.min(0.95, Math.max(0.6, Math.asin(d.y)));
+  const shot = beingShot(state.pos.clone(), state.pos.clone().add(new THREE.Vector3(Math.sin(b) * Math.cos(e), Math.sin(e), -Math.cos(b) * Math.cos(e)).multiplyScalar(4000)));
+  director.play("shower", simT, (ctx, age) => ({ ...shot(ctx, age), fov: 85 }), { dur: 14, blendIn: 1.2, blendOut: 1.5 });
+  return true;
 }
 /** For checks: the constellations wholly up here now, the finest first, with where each is. */
 const figuresUp = () => allFigures.map((f) => ({ f, name: f.name, ...standing(f, skyCache.turn) })).filter((o) => o.low > 0).sort((a, b) => b.show - a.show);
@@ -3922,7 +3980,7 @@ function openHelp() {
   const group = (title, rows) => [h("h3", {}, title), h("dl", {}, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))];
   maker.custom("help", [
     h("h2", {}, "How to play"),
-    ...group("Moving", [["WASD · arrows", "move and turn (on a phone, drag)"], ["Space", "jump; with Wings, take off and climb (▲)"], ["Shift", "crouch, slow and quiet (small creatures don't start); flying, go down (▼)"], ["Tap anything", "go to it; close enough, it answers"], ["Tap the night sky", "a constellation draws itself; or look up at the aurora, or a ring round the Moon"], ["E at a ley node's stones", "the light lifts you to its ring: A/D chooses a lane, E or W sets off, Space or Shift lets go"], ["A/D on a highway", "turn left or right at the next ring, where the two ley networks cross (the same again: the one after)"], ["Wheel · + − · pinch", "the camera nearer or farther (about 500 m back; a far feather, or a shrine of the soaring eye, lifts it higher)"]]),
+    ...group("Moving", [["WASD · arrows", "move and turn (on a phone, drag)"], ["Space", "jump; with Wings, take off and climb (▲)"], ["Shift", "crouch, slow and quiet (small creatures don't start); flying, go down (▼)"], ["Tap anything", "go to it; close enough, it answers"], ["Tap the night sky", "a constellation draws itself; or look up at the aurora, a ring round the Moon, or a shower of shooting stars"], ["Tap a shooting star", "quickly: you wish on it"], ["E at a ley node's stones", "the light lifts you to its ring: A/D chooses a lane, E or W sets off, Space or Shift lets go"], ["A/D on a highway", "turn left or right at the next ring, where the two ley networks cross (the same again: the one after)"], ["Wheel · + − · pinch", "the camera nearer or farther (about 500 m back; a far feather, or a shrine of the soaring eye, lifts it higher)"]]),
     ...group("Touching", [["E", "touch what glints (the bottom-right prompt): trees, creatures, shrines, the water you stand in"], ["Enter", "say something to mutuals nearby"], ["P", "a picture of this moment, to share"], ["Esc", "lift a spell, or wake from a dream"], ["I", "more on the HUD (top left; or tap it)"], ["M", "sound on or off"]]),
     ...group("On a phone", [["Drag", "move and turn"], ["Tap", "go there; close enough, it answers"], ["Pinch", "the camera nearer or farther"], ["✦", "touch what glints"], ["▲ ▼", "show when they do something, and say what (jump, fly, climb; crouch, dive, step off, let go)"], ["☰", "the menus; a dot means something new came"], ["Tilt to steer (in ☰)", "tip the phone to turn, away to go, toward you to slow; a shake squeaks"]]),
     ...group("A controller", [["Left stick", "move and turn"], ["Right stick", "turn; up or down, the camera nearer or farther (or LB · RB)"], ["A", "jump; with Wings, take off and climb; in a ley node's ring, set off"], ["B", "crouch; flying, go down; on a highway, step off; in a ring, let go"], ["X · Y", "touch what glints · take a picture"], ["D-pad", "moves like the left stick (in a ley node's ring: left and right choose, up sets off)"], ["Start", "into the menus (again to leave): the D-pad walks them, A presses, B closes"], ["Back", "Esc"]]),
@@ -3947,6 +4005,7 @@ const credits = () => [
 * United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.`),
   h("p", {}, "Climate: Köppen-Geiger classification, 1991–2020 (Beck et al. 2023, Scientific Data 10:724)."),
   h("p", {}, "The stars: Wikidata (CC0). The constellations' figures are the game's own drawing of the usual ones."),
+  h("p", {}, "The meteor showers: NASA's Meteoroid Environment Office (the 2027 forecast) and science.nasa.gov, after the American Meteor Society; and Wikidata (CC0)."),
   h("p", {}, "Made with Natural Earth: rivers, lakes, places and regions (the rivers and lakes you see, and the ley nodes' and the basins' names)."),
   h("p", {}, "Ley lines: leylines-solids (Joerg Roth, Apache-2.0), after Becker & Hagens and Leland. Rendering: three.js (MIT). Sign-in: @atproto/oauth-client-browser (MIT). Artifacts are found through Constellation (microcosm); mutuals through Bluesky's public AppView."),
   h("p", {}, "Buildings: street-smarts (Jason Edelman, MIT; its Rust crates are credited in vendor/street-smarts/THIRD-PARTY.txt), after Christopher Alexander, Sara Ishikawa, Murray Silverstein et al., A Pattern Language (Oxford University Press, 1977)."),
@@ -4135,7 +4194,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), meteors: meteorTick(t, realNow(), view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }

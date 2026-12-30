@@ -19,6 +19,7 @@ import { cloudLight, moonTint, SHADOW } from "./moonlight.js";
 import { AURORA_GLSL } from "./auroraglsl.js";
 import { HALO_GLSL, dogsOf } from "./halo.js";
 import { STARS_GLSL, MOST_LINES, CELLS, starCells } from "./stars.js";
+import { METEORS_GLSL, MOST, meteorColour } from "./meteors.js";
 import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
 
 export const TRANSPARENT_LAYER = 1;
@@ -418,6 +419,7 @@ const fragmentShader = /* glsl */ `
 
   ${HALO_GLSL}
   ${STARS_GLSL}
+  ${METEORS_GLSL}
   vec3 skyColor(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
     float band = floor(pow(h, 0.45) * 7.0) / 7.0; // banded, like an old palette
@@ -464,7 +466,7 @@ const fragmentShader = /* glsl */ `
       c = mix(c, mc, smoothstep(1.0, 0.95, r) * uMoonUp);
     }
     c = haloed(c, d); // rings and dogs, in the ice above the weather (halo.js)
-    return c + aurora(d); // in front of the Moon: it's only 100 km up
+    return meteors(c + aurora(d), d); // both in front of the Moon: they're only 100 km up
   }
 
   void main() {
@@ -601,6 +603,7 @@ export function buildSkyShader() {
     uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0), uAur: U(new THREE.Vector4(0, -1, 1e4, 1)), uAurK: U(new THREE.Vector2(0, 0)),
     uHaloDir: U(new THREE.Vector3(0, 1, 0)), uHaloK: U(new THREE.Vector3(0, 0, 0)), uDogs: U([new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)]),
     tStars: U(starTexture()), uToSky: U(new THREE.Matrix3()), uPx: U(0.005), uFigMid: U(new THREE.Vector3(0, 0, 1)), uFig: U(new THREE.Vector4(0, 0, 0, 1)),
+    uMets: U(0), ...Object.fromEntries(["uMetA", "uMetB", "uMetCol", "uMetK"].map((k) => [k, U(Array.from({ length: MOST }, () => new THREE.Vector3(1, 0, 0)))])),
     uFigA: U(Array.from({ length: MOST_LINES }, () => new THREE.Vector3(1, 0, 0))), uFigB: U(Array.from({ length: MOST_LINES }, () => new THREE.Vector3(0, 1, 0))),
     uPlanets: U(Array.from({ length: 8 }, () => new THREE.Vector4(0, -1, 0, 0))),
     // Mercury quicksilver, Venus pale gold, Mars red, Jupiter tan, Saturn butter, Uranus cyan, Neptune deep blue, Pluto dusky rose.
@@ -630,9 +633,10 @@ export function buildSkyShader() {
      * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1);
      * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null;
      * figure: the constellation being drawn ({ f, drawn (lines so far), k (0..1) }, from stars.js), or null;
-     * halo: the ring round the Sun or the Moon ({ by, ring, dogs }, eased, from halo.js), or null.
+     * halo: the ring round the Sun or the Moon ({ by, ring, dogs }, eased, from halo.js), or null;
+     * meteors: the shooting stars falling now ({ a, b, head, light, train, km }, from meteors.js), the brightest first.
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null, halo = null, figure = null }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null, halo = null, figure = null, meteors = [] }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
@@ -647,6 +651,12 @@ export function buildSkyShader() {
         uniforms.uFigMid.value.set(...figure.f.mid);
         uniforms.uFig.value.set(figure.f.lines.length, figure.drawn, figure.k, Math.cos((figure.f.reach + 2) * DEG));
       } else uniforms.uFig.value.z = 0;
+      const falls = camera.position.y < 60000 ? meteors.slice(0, MOST) : []; // higher than that you'd be among them
+      uniforms.uMets.value = falls.length;
+      falls.forEach((m, i) => {
+        uniforms.uMetA.value[i].copy(m.a); uniforms.uMetB.value[i].copy(m.b);
+        uniforms.uMetCol.value[i].set(...meteorColour(m.km)); uniforms.uMetK.value[i].set(m.head, m.light, m.train);
+      });
       // The ring and its dogs: gone as the camera climbs through the ice itself (about 9 km up), and never under water.
       const ringDir = halo?.by === "sun" ? sun.dir : sky?.moon, high = 1 - Math.min(1, Math.max(0, (camera.position.y - 7000) / 2000));
       if (halo?.by && ringDir && !underwater && high > 0) {
