@@ -2863,6 +2863,38 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Not true to life, or not done:** variable stars don't vary (Mira is always at its best); water doesn't mirror the
        stars; no figures for the other 47 constellations, and only the Greek and Latin ones; frame rate on a real phone
        **unverified**. Nothing stored or sent; no new records, lexicons or scopes.
+   - **Shooting stars (built 12-30, overnight; `meteors.js`, `METEORS_GLSL` in the sky shader, `meteorTick`, `wish` and
+     `lookAtShower` in `main.js`):** the last two nights' "Next", in time for the Quadrantids on 4 January, and on Jason's
+     "SO COOL" / "keep going on this!" for the night sky.
+     - **What you see:** on any dark night one falls in view every few minutes, most before dawn. Slow ones are gold, fast ones
+       blue-green, and a bright, fast one leaves a thread of green light that takes a couple of seconds to fade. On the real
+       showers' nights there are many, three to six a minute in view at a great one's height, and all of them trace back to
+       one place in the sky. Eleven showers, each on its own date every year, wherever its radiant is up.
+     - **Tap one** (or where it just fell, within about five seconds) and your creature makes a wish. The log says which shower
+       it came from and how fast it was. On a shower's night a tap on the open sky takes a turn at looking up at it.
+     - **Said once a night:** the first bright one you see; a shower that's falling, where it comes from and whose dust it is;
+       and for a good one, in the six nights before: "The Quadrantids are coming: in four nights, shooting stars will fall from
+       Boötes."
+     - **Each is a real path** about 100 km up over a real place, falling the way its stream does. So the radiant, and the
+       streaks being short near it and long away from it, come out of perspective alone. Computed like the lightning: a hash
+       of (cell of 1.5°, 4 s of the real clock, shower) says whether one falls. Two creatures 150 km apart see the same one,
+       each in their own part of the sky.
+     - **The data:** dates, speeds, rates and most radiants are NASA's (its Meteoroid Environment Office's 2027 forecast, marked
+       public use permitted, and science.nasa.gov); some radiants are Wikidata's (CC0). The International Meteor Organization's
+       calendar has a fuller table but states no licence, so nothing was taken from it. Three radiants
+       are set by hand, so a few degrees rough: the Orionids' (north of Betelgeuse), the Leonids' (the Lion's sickle), the Ursids' (by Kochab).
+     - **My calls, not Jason's:** three times as many as really fall (`DREAM`), how sharply each shower peaks, the look, the
+       wish, the words.
+     - **Verified:** 9 tests (`test/meteors.test.js`: the dates over four years; never a Quadrantid at 45° S; how often; the same
+       one from two places; every Quadrantid's line runs back through the radiant). Headless, no page errors: the Sahara with
+       the clock at the peak (desktop), Nevada on the real clock (Pixel 7), real taps to wish on both, and by day (none).
+       Shots in `docs/shots/2026-12-30-shooting-stars/`.
+     - **Found on the way:** the sky's cached turn is up to 5 km out of date, which is nothing to a star but made something
+       100 km off jump about; meteors work out their own. And the session's clock only counts from when the page loaded, so
+       these go by the real clock itself.
+     - **Not true to life, or not done:** a radiant doesn't drift from night to night; no storms (NASA expects more Leonids than
+       usual in 2027); water doesn't mirror them, and from orbit there are none; frame rate on a real phone **unverified**, and
+       not compared with the version before. Nothing stored or sent; no new records, lexicons or scopes.
    - **Landmarks menu (11-08, Jason: "drop down menu in HUD with the landmarks you gave me for the biome
      check"):** a select at the top right lists the biome check places plus a few sky views
      (`web/js/landmarks.js`). Choosing one regrows the world there, at that landmark's altitude, heading,
@@ -3045,6 +3077,8 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
 | Natural Earth 1:10m rivers and lake centerlines, lakes, physical regions and populated places (5.0.0, per each download's VERSION.txt) | the rivers and lakes drawn in the world (`scripts/water`, simplified tiles in `web/data/water/` ship); the river basins: the rivers cut into the terrain, the lakes with no outlet, the names (`scripts/basins`); the basin tiles and names ship, and the river quests' waymarks (set on its river lines) with its rivers' and towns' names (`quests.json`) | Public domain (as below) |
 | Natural Earth 1:10m populated places, marine areas and physical regions, and 1:50m countries (naturalearthdata.com, v5) | the ley nodes' names (`nodenames.js`), worked out once offline; no data ships | Public domain: "All versions of Natural Earth raster + vector map data found on this website are in the public domain… No permission is needed" (its Terms of Use page, read 11-10). Credited anyway: Made with Natural Earth |
 | Wikidata (query.wikidata.org, fetched 12-28 by `scripts/stars/build.mjs`) | the stars' places, brightness and colours (`stardata.js`) | CC0: "All data in Wikidata has a CC0 license" (Wikidata:Licensing, read 12-28) |
+| NASA Meteoroid Environment Office, "The 2027 meteor shower activity forecast for low Earth orbit" (Moser, Moorhead and Cooke, 16 October 2026; ntrs.nasa.gov/citations/20260009360), and science.nasa.gov's meteor shower pages (which credit the American Meteor Society) | the meteor showers' dates, rates, speeds, radiants and parents (a few numbers in `meteors.js`) | NTRS marks the forecast "GOV_PUBLIC_USE_PERMITTED", with no third-party material (its record, read 12-30); from the pages, single facts only |
+| Wikidata (query.wikidata.org, read 12-30) | some of the showers' radiants and speeds (`meteors.js`) | CC0, as above |
 | leylines-solids (Joerg Roth) | ley geometry | Apache-2.0 (package.json) |
 | Becker & Hagens; Leland (judsyn.weebly.com); McCooey's Visual Polyhedra | grid origins | credit |
 | three.js | renderer | MIT |
