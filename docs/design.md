@@ -2990,7 +2990,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        Darwin, Mumbai, Hobart and the Amazon month by month; no jumps from day to day). Headless with the page's clock moved: the
        Seine in January, April, July and October, Moscow, the Alps in December and July, California in February and August,
        Darwin in January and August, Virginia now, and the globe; no page errors. Shots in `docs/shots/2026-12-28-seasons/`.
-     - **Not true to life, or not done:** snow doesn't fall, it's only there; there's no sea ice (rivers and
+     - **Not true to life, or not done:** snow doesn't fall, it's only there (it falls since 12-31, below); there's no sea ice (rivers and
        lakes freeze since 12-29, below); the atlas's map keeps its summer colours; a world keeps the season it was grown in until it regrows (every 15
        km); only the oaks shed. The class map is coarse, so a high town in a warm class stays green. Frame rate on a real
        phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
@@ -3018,6 +3018,33 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        class map calls it too warm); thin ice lasts only a day or two; no sea ice, and the globe's lakes don't change. A world
        keeps the ice it was grown with. Frame rate on a real phone **unverified**. Nothing stored or sent; no new data, records,
        lexicons or scopes.
+   - **Falling snow (built 12-31, overnight; `snowfall.js`, `snowfx.js`, `snowTick` in `main.js`, `setSnow` in `creature.js`):**
+     the last big gap in the seasons' "not done" list (Jason, 12-28: "Yes to seasons"), and top of the 12-30 night's "Next".
+     - **No new data.** It snows under the sky's own clouds (`weatherAt`: the thicker the cloud, the harder), wherever the
+       seasons' usual temperature is about freezing or below. Dry winters bring less, and bitter cold only sifts down. The
+       same for everyone at the same moment. In January that comes to about a fifth of the hours in Moscow, Buffalo and
+       Sapporo, half in Minneapolis, and never in London or Norfolk (`WARMTH` keeps them above freezing).
+     - **What you see:** big slow flakes that keep their own places in the world, so you walk through them; the far hills go,
+       then the near ones (down to about 700 m, further with perception); the light turns flat and bright, with no cloud
+       shadows. None above the clouds, under water, on a highway or in a dream.
+     - **Keep still** and it settles on your creature, on whatever faces up. Run, fly or squeak and you shake it off; creep and
+       it stays; in water it melts.
+     - **After five seconds still a flake lands on your nose,** large enough to see. Its shape is the one that grows at the
+       temperature where it formed: plates near -2 °C, needles near -6, broad plates and feathered stars near -15, columns or
+       plates when it's colder. Each grows from its own seed, one arm turned five times. The log says what it is, how high up
+       it grew and how cold it was there. Then none for a minute and a half.
+     - **My calls, not Jason's:** how often, how thick, the flake's size (a dream's), the shot of it, the words.
+     - **Verified:** 8 tests (`test/snowfall.test.js`). Headless, no page errors: Quebec by day (desktop with real keys, a
+       Pixel 7 with real taps), Saskatchewan, a light fall near the Vermont line, Finland at night, from 3,500 m, and the
+       Sahara (none). Quebec ran at 6.9 fps against `main`'s 6.8 (software rendering). Shots in
+       `docs/shots/2026-12-31-falling-snow/`.
+     - **Found on the way:** closing in the fog also cut off the clouds, so light snow fell out of a clear pink sky; the sky
+       pass now keeps the clear air's distances and takes the snow as a veil.
+     - **Not true to life, or not done:** the snow on the ground is still the season's, not this storm's; only your own
+       creature gathers it, not mutuals' or what you wear; it makes no sound and doesn't hush any; the weather only drifts
+       east and west, so some latitudes have snowier winters than others for no good reason (Tromsø gets little). There's no
+       rain near you yet either, only the shafts under storms. Frame rate on a real phone **unverified**. Nothing stored or
+       sent; no new data, records, lexicons or scopes.
    - **Distance tiers (11-08, Jason: "poly reduction at distance for the zoom"):**
      - **Near:** within 250 m of the camera a plant is its full shape (up to 64 triangles). Grass and moss
        draw within 400 m of the camera and have no far shape.
@@ -3079,6 +3106,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
 | Wikidata (query.wikidata.org, fetched 12-28 by `scripts/stars/build.mjs`) | the stars' places, brightness and colours (`stardata.js`) | CC0: "All data in Wikidata has a CC0 license" (Wikidata:Licensing, read 12-28) |
 | NASA Meteoroid Environment Office, "The 2027 meteor shower activity forecast for low Earth orbit" (Moser, Moorhead and Cooke, 16 October 2026; ntrs.nasa.gov/citations/20260009360), and science.nasa.gov's meteor shower pages (which credit the American Meteor Society) | the meteor showers' dates, rates, speeds, radiants and parents (a few numbers in `meteors.js`) | NTRS marks the forecast "GOV_PUBLIC_USE_PERMITTED", with no third-party material (its record, read 12-30); from the pages, single facts only |
 | Wikidata (query.wikidata.org, read 12-30) | some of the showers' radiants and speeds (`meteors.js`) | CC0, as above |
+| Kenneth Libbrecht, "Snow crystal morphology" (snowcrystals.com, Caltech) | which shape of snow crystal grows at which temperature (`snowfall.js`) | facts only, read 12-31; no text, picture or data taken. Credited |
 | leylines-solids (Joerg Roth) | ley geometry | Apache-2.0 (package.json) |
 | Becker & Hagens; Leland (judsyn.weebly.com); McCooey's Visual Polyhedra | grid origins | credit |
 | three.js | renderer | MIT |

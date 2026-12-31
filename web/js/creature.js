@@ -29,7 +29,7 @@ function geometryFor(part) {
 const triCount = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
 /**
- * Returns { group, update(t, motion), triangles, size (metres per body unit), foot (metres from its origin down to
+ * Returns { group, update(t, motion), setSnow(0..1), triangles, size (metres per body unit), foot (metres from its origin down to
  * its lowest point, so it can stand on the ground) }. worn: the things it wears (wearables.js), by kind; looks: the
  * rhizome's looks it has (halo, motes, sheen).
  */
@@ -39,6 +39,18 @@ export function buildCreature(graph, stats, worn = [], looks = []) {
   const animated = [];
   const pivots = [];
   let triangles = 0;
+  const snowed = { value: 0 }; // how much snow lies on it (snowfall.js): on whatever faces up, the flattest first
+  const snowy = (shader) => {
+    shader.uniforms.uSnowed = snowed;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uSnowed;")
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        if (uSnowed > 0.0) {
+          float lies = smoothstep(1.0 - 0.95 * uSnowed, 1.15 - 0.95 * uSnowed, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.42, 1.4, 1.2), lies);
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.12, 0.12, 0.15), lies);
+        }`);
+  };
 
   for (const part of graph.parts) {
     const raw = geometryFor(part);
@@ -54,6 +66,7 @@ export function buildCreature(graph, stats, worn = [], looks = []) {
       specular: new THREE.Color().setHSL(part.color.h, 0.6, 0.15 + gleam * 0.7),
       emissive: c.clone().multiplyScalar(0.08 + gleam * 0.25),
     });
+    mat.onBeforeCompile = snowy;
     const mesh = new THREE.Mesh(geo, mat);
     const pivot = new THREE.Group();
     pivot.position.set(...part.pos);
@@ -128,5 +141,5 @@ export function buildCreature(graph, stats, worn = [], looks = []) {
     wornUpdate(t, motion);
   }
 
-  return { group, update, triangles, size, foot };
+  return { group, update, triangles, size, foot, setSnow: (k) => { snowed.value = k; } };
 }

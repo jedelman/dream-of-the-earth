@@ -21,7 +21,7 @@ export const WARMTH = {
   25: [24, -4], 26: [20, -8], 27: [15, -18], 28: [16, -42], 29: [6, -20], 30: [-12, -45],
 };
 // Where winters are dry, the cold brings less snow.
-const SNOWFALL = { 4: 0, 5: 0.45, 6: 0.3, 7: 0.75, 21: 0.75, 22: 0.85, 23: 0.9, 24: 0.9 };
+export const SNOWFALL = { 4: 0, 5: 0.45, 6: 0.3, 7: 0.75, 21: 0.75, 22: 0.85, 23: 0.9, 24: 0.9 };
 const DAY = 86400, YEAR = 365.2425;
 
 /** The turn of the year at a latitude: 1 at midsummer's warmth (about 20 July in the north), -1 in the depth of winter. */
