@@ -630,13 +630,14 @@ export function buildSkyShader() {
   return {
     /**
      * frame: the world frame; sun: { altitude, dir }; day 0..1; fog: { near, far, color (linear) };
-     * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog the eye is (0..1);
+     * clouds: whether to draw them; steps: march steps (the detail governor's); mist: how deep in the valley fog or falling snow the eye is (0..1);
+     * shade: how much of the clouds' shadows to lay on the land (less under falling snow);
      * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null;
      * figure: the constellation being drawn ({ f, drawn (lines so far), k (0..1) }, from stars.js), or null;
      * halo: the ring round the Sun or the Moon ({ by, ring, dogs }, eased, from halo.js), or null;
      * meteors: the shooting stars falling now ({ a, b, head, light, train, km }, from meteors.js), the brightest first.
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, aurora = null, moonlight = null, halo = null, figure = null, meteors = [] }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, shade = 1, aurora = null, moonlight = null, halo = null, figure = null, meteors = [] }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
@@ -681,7 +682,7 @@ export function buildSkyShader() {
       const up = Math.min(1, Math.max(0, (sun.altitude + 1) / 4));
       // On a dark night the clouds take the Moon's light instead, and their shadows cross the land by it.
       const key = cloudLight(sun.altitude, day, (sky && moonlight) || { aloft: 0, land: 0 }, sky?.moon.y);
-      uniforms.uShadow.value = key.shade;
+      uniforms.uShadow.value = key.shade * shade;
       if (key.moon) { uniforms.uKeyDir.value.copy(sky.moon); uniforms.uKeyCol.value.setRGB(...moonTint(sky.moon.y)); }
       else { uniforms.uKeyDir.value.copy(sun.dir); uniforms.uKeyCol.value.setRGB(1, 0.97 - 0.35 * gold, 0.95 - 0.55 * gold); }
       uniforms.uKeyCol.value.multiplyScalar(key.level);

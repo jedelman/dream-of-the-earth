@@ -48,6 +48,9 @@ spring and turn in autumn. Savannas go green with the rains and straw without th
 winter and gold in summer.
 In the cold, lakes and rivers freeze: walk out onto one, run and let go to slide, and knock on the ice (E) to hear it answer.
 
+And it snows, under thick cloud wherever it's cold enough: the hills go, and it settles on you if you keep still. Now and then
+a flake lands on your creature's nose, big enough to see its shape, and the log tells you how cold it was where it grew.
+
 **Biomes:** the land is coloured by its real climate (the Köppen-Geiger map), and ground that rises above its
 surroundings turns colder, one step per 900 m. Ten charismatic trees, each its own genus and body plan, grow
 where they belong, the same on every phone: kapok and banyan over the rainforest, baobab and umbrella thorn on

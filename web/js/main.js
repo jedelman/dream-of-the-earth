@@ -83,7 +83,10 @@ import { zoomReach, zoomStep, ZOOM_REACH, FEATHER_S, LIFT_TO } from "./zoomreach
 import { SPELLS, SPELL_S, EASE_S, KIND_COLOUR, spellWeight, shapeOf, sunAhead, turnOf, WAKES, skyState, wokeAt, spellOver } from "./shrinelore.js";
 import { buildWorldview } from "./worldview.js";
 import { skyClock, horizontal, zodiac, PLANETS, GLYPH, moonEcliptic, planetEcliptic, sunLongitude } from "./astro.js";
-import { landSeason, landKind, landLine } from "./seasons.js";
+import { landSeason, landKind, landLine, usualTemp } from "./seasons.js";
+import { snowing, snowSight, snowVeil, SEA_MILD, newSettle, settleStep, flakeOf, flakeLine, snowLine, shakeLine } from "./snowfall.js";
+import { buildSnow } from "./snowfx.js";
+import { windSign } from "./cloudfield.js";
 import { bears, iceGrip, slideStep, iceLine, knockLine, iceOutDays, thickText, SINGS } from "./ice.js"; // the lakes and rivers frozen over (12-29)
 import { pictureSize, tallLens } from "./camerawork.js";
 import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
@@ -480,6 +483,53 @@ function valleyFogTick(t, unix) {
   vfog.mist = k * k * (3 - 2 * k);
   window.__dream.valleyFog = { ...window.__dream.valleyFog, grow: vfog.grow, amount: vfog.amount, cover: vfog.cover, storm: vfog.storm, mist: vfog.mist, eyeTop: top };
   return vfog.mist;
+}
+// Falling snow (12-31; snowfall.js, snowfx.js): under a thick enough cloud, wherever the seasons say it's cold enough.
+// Worked out every 2 s from the sky's own weather, and eased. Keep still and it settles on you, and now and then a flake
+// lands on your nose and shows its shape; move off, or squeak, and you shake it off.
+const snowy = { at: -Infinity, on: true, want: 0, amount: 0, storm: 0, t: 0, base: 0, veil: 0, said: null, settle: newSettle(), n: 0 };
+const SNOW_LIGHT = new THREE.Color(0xe8e4ff), snowLight = new THREE.Color(), snowShade = new THREE.Color(), snowAt = new THREE.Vector3(), SNOW_PUFF = [new THREE.Color(0xffffff), new THREE.Color(0xdfe4ff)];
+function snowTick(t, dt, unix, day, underwater, lat) {
+  const off = !world || !snowy.on || state.realm || state.ride || underwater;
+  if (off) { snowy.at = -Infinity; snowy.want = snowy.amount = 0; }
+  else if (t - snowy.at > 2) {
+    const first = snowy.at === -Infinity, p = state.pos, ll = world.frame.toLatLon(p.x, p.z), h = world.terrain.heightAt(p.x, p.z), k = koppenAt(ll.lat, ll.lon), w = weatherHere(ll.lat, ll.lon, unix);
+    snowy.at = t;
+    snowy.t = usualTemp(k, ll.lat, unix, world.terrain.reliefAt(p.x, p.z), h) + (h < 3 && !k ? SEA_MILD : 0);
+    snowy.want = snowing(snowy.t, w.cover, w.storm, k); snowy.storm = w.storm; snowy.base = w.base;
+    if (first) snowy.amount = snowy.want;
+    if (snowy.want > 0.08 && p.y < w.base - 200 && zoom < 2000 && !rebuilding) {
+      const was = snowy.said;
+      if (!was || unix - was.at > 21600 || metresBetween(ll.lat, ll.lon, was.lat, was.lon) > 150000) { snowy.said = { ...ll, at: unix }; logLine(snowLine(snowy.want, w.storm, Math.round(ll.lat * 5 + ll.lon * 3)), "sky"); }
+    }
+    window.__dream.snow = { settled: () => snowy.settle.k, falling: () => snowy.amount, want: snowy.want, t: snowy.t, cover: w.cover, storm: w.storm, k, base: w.base };
+    window.__dream.snowOn = (on) => { snowy.on = !!on; }; // for side-by-side checks
+  }
+  snowy.amount += (snowy.want - snowy.amount) * Math.min(1, dt * 0.4);
+  if (snowy.amount < 0.005 && !snowy.want) snowy.amount = 0;
+  const here = snowy.amount * (1 - THREE.MathUtils.smoothstep(camera.position.y, snowy.base - 500, snowy.base + 200)); // none above the clouds
+  snowy.veil = snowVeil(here);
+
+  const s = (snowy.settle = settleStep(snowy.settle, { amount: snowy.amount, speed: Math.abs(state.speed), grounded: state.mode === "ground" && !state.ride && !state.realm, wet: state.mode === "water", squeaked: t - hopAt < 0.3, dt }));
+  creature.setSnow(s.k);
+  if (s.event === "shake") {
+    bursts.emit({ at: state.pos.clone().add(new THREE.Vector3(0, 3 * creature.size, 0)), colors: SNOW_PUFF, n: 46, spread: 4 * creature.size, up: 3, fall: 2.2, life: 2.2 });
+    if (snowy.n < 3) logLine(shakeLine(myName), "creature");
+  }
+  if (s.event === "flake") {
+    if (editing || sheetOpen() || zoom > 700) snowy.settle.rest = 5; // not while you're busy, or too far off to see it
+    else {
+      const f = flakeOf(snowy.t, hashString(`flake:${Math.floor(unix / 60)}:${Math.round(state.pos.x)}:${Math.round(state.pos.z)}:${snowy.n}`));
+      snowFx.land(f, t);
+      logLine(flakeLine(f, myName, snowy.n++ === 0), "sky");
+      if (zoom > 14 && !director.shot) director.play("squeak", simT, squeakShot(state.heading, creature.size, Math.min(zoom, 40)), { dur: 7, blendIn: 1.4, blendOut: 1.4 });
+    }
+  }
+  const lit = 0.5 + 0.5 * day + 0.2 * (moonlit.on ? moonlit.land : 0) * (1 - day);
+  snowLight.setRGB(1, 1, 1).multiplyScalar(lit); snowShade.setRGB(0.6, 0.62, 0.86).multiplyScalar(lit);
+  const n = snowFx.landing(t) ? snowAt.copy(eyeLocal).multiplyScalar(creature.size).applyAxisAngle(UP_AXIS, state.heading).add(creature.group.position) : null, r = 1.5 * creature.size / 0.4;
+  if (n) n.y += r * 1.5;
+  snowFx.update({ amount: here, camera, t, dt, wind: { x: windSign(lat) * (1.5 + 4 * snowy.amount), z: 0.6 }, light: snowLight, shade: snowShade, lines: renderer.domElement.height, at: n, size: r });
 }
 // The Moon on the water (12-22): the real Moon lays a road of glitter on the sea, lakes and rivers, and lights them a
 // little; none behind cloud or a hill, or under water. Looked at every 2 s, and eased. Once a night the log says so.
@@ -2185,6 +2235,7 @@ function nodeTitle(ll) {
 const tapRay = new THREE.Raycaster();
 let myName = creatureName(seed);
 const bursts = buildBursts(scene);
+const snowFx = buildSnow(scene);
 let simT = 0, hopAt = -10, squeaks = 0, hums = 0, shareTickAt = 0;
 const shaken = new Map(); // how often each tree's been shaken, so it can say something new
 function aimTap(clientX, clientY) {
@@ -4005,6 +4056,7 @@ const credits = () => [
 * United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.`),
   h("p", {}, "Climate: Köppen-Geiger classification, 1991–2020 (Beck et al. 2023, Scientific Data 10:724)."),
   h("p", {}, "The stars: Wikidata (CC0). The constellations' figures are the game's own drawing of the usual ones."),
+  h("p", {}, "Which snowflake grows at which temperature: Kenneth Libbrecht, snowcrystals.com."),
   h("p", {}, "The meteor showers: NASA's Meteoroid Environment Office (the 2027 forecast) and science.nasa.gov, after the American Meteor Society; and Wikidata (CC0)."),
   h("p", {}, "Made with Natural Earth: rivers, lakes, places and regions (the rivers and lakes you see, and the ley nodes' and the basins' names)."),
   h("p", {}, "Ley lines: leylines-solids (Joerg Roth, Apache-2.0), after Becker & Hagens and Leland. Rendering: three.js (MIT). Sign-in: @atproto/oauth-client-browser (MIT). Artifacts are found through Constellation (microcosm); mutuals through Bluesky's public AppView."),
@@ -4023,7 +4075,7 @@ function movedOnce(e) {
 addEventListener("keydown", movedOnce);
 
 // ---- Loop ----
-const mistColour = new THREE.Color(), fogLight = new THREE.Color();
+const clearAir = { near: 1, far: 2 }, mistColour = new THREE.Color(), fogLight = new THREE.Color();
 let sunState = null, lastSun = -Infinity, lastHud = -Infinity, sunAheadWas = false;
 const t0 = performance.now();
 let last = t0;
@@ -4069,6 +4121,8 @@ function frame() {
   // Under the sea: a murky blue world. The sky and the highways ignore fog by
   // design, so they're hidden down here, and the surface reads as a ceiling.
   const underwater = view.underwater;
+  snowTick(t, dt, unixAt(t), day, underwater, view.ll.lat);
+  if (snowy.veil > 0.01) { hemi.color.lerp(SNOW_LIGHT, 0.6 * snowy.veil); hemi.intensity += 1.3 * snowy.veil * day; } // a snowy day is bright all round, and has no shadows
   // Above water the fog is aerial perspective, not a wall: it thickens only
   // toward the real horizon, which recedes as you climb.
   if (underwater) { scene.fog.color.setHex(0x0b3b6e); scene.fog.near = 5; scene.fog.far = 700; }
@@ -4089,6 +4143,14 @@ function frame() {
       scene.fog.color.lerp(mistColour.setRGB(0.82, 0.8, 0.9).multiplyScalar(0.2 + 0.8 * day), mist);
       scene.fog.far += (260 * sightOf(body().perception) - scene.fog.far) * mist;
       scene.fog.near += (12 - scene.fog.near) * mist;
+    }
+    // And falling snow closes in the view the same way. The clouds it falls from keep the clear air's distances (the veil greys them).
+    clearAir.near = scene.fog.near; clearAir.far = scene.fog.far;
+    if (snowy.veil > 0.01) {
+      const k = snowy.veil;
+      scene.fog.color.lerp(mistColour.setRGB(0.84, 0.84, 0.93).multiplyScalar(0.05 + 0.95 * day + 0.08 * moonlit.land * (1 - day)), k * 0.92);
+      scene.fog.far = snowSight(scene.fog.far, k, 700 * sightOf(body().perception));
+      scene.fog.near = Math.min(scene.fog.near, scene.fog.far * (0.25 - 0.21 * k));
     }
   }
   if (world) world.highways.group.visible = !underwater && seesLey();
@@ -4194,7 +4256,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : vfog.mist, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), meteors: meteorTick(t, realNow(), view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: snowy.veil > 0.01 ? { color: scene.fog.color, ...clearAir } : scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : Math.max(vfog.mist, Math.min(1, snowy.veil * 1.25)), shade: 1 - 0.8 * snowy.veil, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), meteors: meteorTick(t, realNow(), view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }
