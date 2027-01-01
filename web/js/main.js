@@ -87,6 +87,8 @@ import { landSeason, landKind, landLine, usualTemp } from "./seasons.js";
 import { snowing, snowSight, snowVeil, SEA_MILD, newSettle, settleStep, flakeOf, flakeLine, snowLine, shakeLine } from "./snowfall.js";
 import { buildSnow } from "./snowfx.js";
 import { windSign } from "./cloudfield.js";
+import { raining, showerAt, dampness, rainVeil, newWet, wetStep, shakeRoll, bowAt, bowLine, rainLine, shakeDryLine } from "./rainfall.js"; // rain near you, and the rainbow (1-1)
+import { buildRain } from "./rainfx.js";
 import { bears, iceGrip, slideStep, iceLine, knockLine, iceOutDays, thickText, SINGS } from "./ice.js"; // the lakes and rivers frozen over (12-29)
 import { pictureSize, tallLens } from "./camerawork.js";
 import { figures as allFigures, skyTurn, toLocal, figureAt, finest, standing, passing, figureLine, starsLine } from "./stars.js";
@@ -531,6 +533,80 @@ function snowTick(t, dt, unix, day, underwater, lat) {
   if (n) n.y += r * 1.5;
   snowFx.update({ amount: here, camera, t, dt, wind: { x: windSign(lat) * (1.5 + 4 * snowy.amount), z: 0.6 }, light: snowLight, shade: snowShade, lines: renderer.domElement.height, at: n, size: r });
 }
+// Rain (1-1; rainfall.js, rainfx.js): where the showers ride the wind under a thick enough cloud, and it's too warm to snow.
+// Looked at every 2 s, and eased. Stand in it and you get wet; stop, and you shake yourself dry. And the bow: with the Sun
+// (or a bright Moon) low behind you in a gap of the cloud, and rain on the other side.
+const rainy = { at: -Infinity, on: true, want: 0, amount: 0, veil: 0, base: 0, open: 0, shafts: 0, said: null, wet: newWet(), shook: -10, n: 0, bow: { by: null, k: 0, second: 0, top: 0 }, bowK: 0, bowBy: null, bowDir: new THREE.Vector3(0, 1, 0), bowSaid: "", bowSince: Infinity };
+const rainLight = new THREE.Color(), DROPS = [new THREE.Color(0xdfeaff), new THREE.Color(0xa9c6ff), new THREE.Color(0xffffff)];
+function rainTick(t, dt, unix, day, underwater, lat) {
+  if (!world || !rainy.on || state.realm || state.ride) { rainy.at = -Infinity; rainy.want = rainy.amount = rainy.bowK = 0; rainy.bow = { by: null, k: 0, second: 0, top: 0 }; }
+  else if (t - rainy.at > 2) {
+    const first = rainy.at === -Infinity, p = state.pos, ll = world.frame.toLatLon(p.x, p.z), h = world.terrain.heightAt(p.x, p.z), k = koppenAt(ll.lat, ll.lon);
+    rainy.at = t;
+    const warmth = usualTemp(k, ll.lat, unix, world.terrain.reliefAt(p.x, p.z), h) + (h < 3 && !k ? SEA_MILD : 0), damp = dampness(k, ll.lat, unix);
+    const rainAt = (la, lo) => { const w = weatherHere(la, lo, unix); return { w, r: raining(warmth, w.cover, w.storm, showerAt(la, lo, unix), damp) }; };
+    const here = rainAt(ll.lat, ll.lon);
+    rainy.want = here.r; rainy.base = here.w.base; rainy.shafts = raining(warmth, 1, 0, 1, damp);
+    // The bow's light: the Sun's, or on a dark night the Moon's; through the cloud toward it, onto the rain the other way.
+    const light = sunState.altitude > -1 ? sunInfo.dir : skyCache?.moon, sunAlt = sunState.altitude;
+    let cover = 1;
+    rainy.bow = { by: null, k: 0, second: 0, top: 0 };
+    if (light && light.y > -0.02 && light.y < 0.67) {
+      const q = moonThrough(light), through = world.frame.toLatLon(p.x + q.x, p.z + q.z), flat = Math.hypot(light.x, light.z);
+      cover = weatherHere(through.lat, through.lon, unix).cover;
+      const drops = Math.max(here.r, ...[2500, 6000].map((m) => { const a = world.frame.toLatLon(p.x - (light.x / flat) * m, p.z - (light.z / flat) * m); return rainAt(a.lat, a.lon).r; }));
+      rainy.bow = bowAt({ sunAlt, moonY: light.y, lit: skyCache?.clock.moonLit ?? 0, cover, drops });
+      rainy.bow.k *= 1 - vfog.mist;
+      if (rainy.bow.by) { rainy.bowBy = rainy.bow.by; }
+    }
+    rainy.open = sunAlt > 0 ? 1 - THREE.MathUtils.smoothstep(cover, 0.45, 0.8) : 0; // the Sun shining through the rain
+    if (first) { rainy.amount = rainy.want; rainy.bowK = rainy.bow.k; }
+    if (!underwater && rainy.want > 0.08 && p.y < rainy.base - 200 && zoom < 2000 && !rebuilding) {
+      const was = rainy.said;
+      if (!was || unix - was.at > 21600 || metresBetween(ll.lat, ll.lon, was.lat, was.lon) > 150000) { rainy.said = { ...ll, at: unix }; logLine(rainLine(rainy.want, ll.lat * 5 + ll.lon * 3, h < 0), "sky"); }
+    }
+    rainy.bowSince = rainy.bow.k > 0.3 && !underwater && p.y < rainy.base ? Math.min(rainy.bowSince, t) : Infinity;
+    if (t - rainy.bowSince > 5) {
+      const key = `${rainy.bow.by}:${Math.floor((unix + (ll.lon / 15) * 3600) / 43200)}:${Math.round(ll.lat / 2)}:${Math.round(ll.lon / 2)}`;
+      if (key !== rainy.bowSaid) { rainy.bowSaid = key; logLine(bowLine({ ...rainy.bow, dir: light, who: myName }), "sky"); }
+    }
+    window.__dream.rain = { want: rainy.want, falling: () => rainy.amount, wet: () => rainy.wet.k, warmth, cover: here.w.cover, storm: here.w.storm, toLight: cover, k, bow: rainy.bow, open: rainy.open };
+    window.__dream.rainOn = (on) => { rainy.on = !!on; }; // for side-by-side checks
+    window.__dream.lookBow = lookAtBow;
+  }
+  const ease = Math.min(1, dt * 0.4);
+  rainy.amount += (rainy.want - rainy.amount) * ease;
+  if (rainy.amount < 0.005 && !rainy.want) rainy.amount = 0;
+  rainy.bowK += (rainy.bow.k - rainy.bowK) * ease;
+  const light = rainy.bowBy === "moon" ? skyCache?.moon : sunInfo.dir;
+  if (light) rainy.bowDir.copy(light);
+  const here = underwater ? 0 : rainy.amount * (1 - THREE.MathUtils.smoothstep(camera.position.y, rainy.base - 500, rainy.base + 200)); // none above the clouds
+  rainy.veil = rainVeil(here);
+
+  rainy.wet = wetStep(rainy.wet, { amount: rainy.amount, speed: Math.abs(state.speed), grounded: state.mode === "ground" && !state.ride && !state.realm, swimming: state.mode === "water", dt });
+  if (rainy.wet.event === "shake") {
+    rainy.shook = t;
+    sound.flutter();
+    bursts.emit({ at: state.pos.clone().add(new THREE.Vector3(0, 3 * creature.size, 0)), colors: DROPS, n: 60, spread: 6 * creature.size, up: 4, fall: 7, life: 1.1 });
+    if (rainy.n++ < 3) logLine(shakeDryLine(myName, rainy.amount > 0.1), "creature");
+  }
+  rainLight.setRGB(0.8, 0.86, 1).multiplyScalar(0.16 + 0.72 * day + 0.2 * moonlit.land * (1 - day) + 0.25 * rainy.open * day);
+  rainFx.update({ amount: here, camera, t, dt, wind: { x: windSign(lat) * (1 + 4 * rainy.amount), z: 0.8 }, light: rainLight, about: state.pos, landsOn: rainLands });
+  sound.rain(here * (zoom < 2000 ? 1 : 0));
+}
+/** Where a drop comes down: { y, on (0 land, 1 a lake, 2 the sea) }. */
+function rainLands(x, z) {
+  const h = world.terrain.heightAt(x, z), w = waterTop(x, z);
+  return w.top > h || w.lake ? { y: Math.max(h, w.top), on: w.lake ? 1 : 2 } : { y: h, on: 0 };
+}
+/** The camera looks past you at the bow, wide enough to hold it. */
+function lookAtBow() {
+  if (rainy.bow.k < 0.12) return false;
+  const d = rainy.bowDir, flat = Math.hypot(d.x, d.z) || 1, e = (Math.max(4, rainy.bow.top * 0.45) * Math.PI) / 180;
+  const shot = beingShot(state.pos.clone(), state.pos.clone().add(new THREE.Vector3((-d.x / flat) * Math.cos(e), Math.sin(e), (-d.z / flat) * Math.cos(e)).multiplyScalar(4000)));
+  director.play("bow", simT, (ctx, age) => ({ ...shot(ctx, age), fov: 88 }), { dur: 8, blendIn: 1.2, blendOut: 1.5 });
+  return true;
+}
 // The Moon on the water (12-22): the real Moon lays a road of glitter on the sea, lakes and rivers, and lights them a
 // little; none behind cloud or a hill, or under water. Looked at every 2 s, and eased. Once a night the log says so.
 // And on the land (12-23): a directional light from where the Moon is, and the clouds lit by it (skyshader.js).
@@ -615,12 +691,13 @@ function lookAtHalo() {
 let skyTurnNo = -1;
 function lookUp(d = null) {
   if (d && wish(d)) return;
+  if (d && rainy.bow.k > 0.12 && -d.dot(rainy.bowDir) > 0.6) return lookAtBow(); // on the bow, or inside it
   const light = ringed.want.by === "sun" ? sunInfo.dir : skyCache?.moon, ring = ringed.want.seen >= 0.15 && !!light;
   const byRing = ring && d && d.x * light.x + d.y * light.y + d.z * light.z > 0.9; // within 26 degrees of it
   const hit = !byRing && d && starsShow() ? figureAt(d, skyCache.turn) : null;
   if (hit) return drawFigure(hit);
   if (byRing) return lookAtHalo();
-  const up = [ring && lookAtHalo, auroraShows() && lookAtAurora, starsShow() && (() => { const f = finest(skyCache.turn, starred.f); return !!f && drawFigure(f); }), starsShow() && fell.now && lookAtShower];
+  const up = [rainy.bow.k > 0.12 && lookAtBow, ring && lookAtHalo, auroraShows() && lookAtAurora, starsShow() && (() => { const f = finest(skyCache.turn, starred.f); return !!f && drawFigure(f); }), starsShow() && fell.now && lookAtShower];
   for (let i = 1; i <= up.length; i++) { const k = (skyTurnNo + i) % up.length; if (up[k]) { skyTurnNo = k; return up[k](); } }
 }
 // The real stars (12-28): the sky shader draws them (stars.js says where they are). Tap a constellation and it draws
@@ -2235,7 +2312,7 @@ function nodeTitle(ll) {
 const tapRay = new THREE.Raycaster();
 let myName = creatureName(seed);
 const bursts = buildBursts(scene);
-const snowFx = buildSnow(scene);
+const snowFx = buildSnow(scene), rainFx = buildRain(scene);
 let simT = 0, hopAt = -10, squeaks = 0, hums = 0, shareTickAt = 0;
 const shaken = new Map(); // how often each tree's been shaken, so it can say something new
 function aimTap(clientX, clientY) {
@@ -2641,7 +2718,7 @@ function critterNews(events, t, sunAltitude) {
   chorusAt = t + 2.5 + ((hashString(String(Math.floor(t))) % 100) / 100) * 4; // every few seconds, irregularly
   const p = state.pos, near = world.critters.near(p.x, p.z, 70);
   const frogs = near.filter((c) => c.kind === "frog"), birds = near.filter((c) => c.kind === "bird"), ducks = near.filter((c) => c.kind === "duck");
-  if (sunAltitude < 3 && frogs.length) sound.croak(1.2 / frogs[0].size, true); // frogs sing at dusk and through the night
+  if ((sunAltitude < 3 || rainy.amount > 0.1) && frogs.length) sound.croak(1.2 / frogs[0].size, true); // frogs sing at dusk, through the night, and in the rain
   else if (ducks.length && Math.floor(t) % 3 === 0) sound.quack(2 / ducks[0].size, true);
   else if (sunAltitude > 0 && birds.length) sound.song(Math.floor(t), true);
 }
@@ -4035,7 +4112,7 @@ function openHelp() {
     ...group("Touching", [["E", "touch what glints (the bottom-right prompt): trees, creatures, shrines, the water you stand in"], ["Enter", "say something to mutuals nearby"], ["P", "a picture of this moment, to share"], ["Esc", "lift a spell, or wake from a dream"], ["I", "more on the HUD (top left; or tap it)"], ["M", "sound on or off"]]),
     ...group("On a phone", [["Drag", "move and turn"], ["Tap", "go there; close enough, it answers"], ["Pinch", "the camera nearer or farther"], ["✦", "touch what glints"], ["▲ ▼", "show when they do something, and say what (jump, fly, climb; crouch, dive, step off, let go)"], ["☰", "the menus; a dot means something new came"], ["Tilt to steer (in ☰)", "tip the phone to turn, away to go, toward you to slow; a shake squeaks"]]),
     ...group("A controller", [["Left stick", "move and turn"], ["Right stick", "turn; up or down, the camera nearer or farther (or LB · RB)"], ["A", "jump; with Wings, take off and climb; in a ley node's ring, set off"], ["B", "crouch; flying, go down; on a highway, step off; in a ring, let go"], ["X · Y", "touch what glints · take a picture"], ["D-pad", "moves like the left stick (in a ley node's ring: left and right choose, up sets off)"], ["Start", "into the menus (again to leave): the D-pad walks them, A presses, B closes"], ["Back", "Esc"]]),
-    ...group("The dream", [["Shrines", "columns of light: touch one awake for a minute's spell, and again while it holds to enter its dream"], ["Dreams", "gather three lights for a gem"], ["RHIZOME ▾", "set gems; linked ones wake boosts and powers (Wings: flight)"], ["BAG ▾", "what you carry and wear (the prism shows the gold highways: ride one from a ley node's stones)"], ["ATLAS ▾", "a map of where you've been (the rest is cloud): tap a place you found to go back"], ["Waymarks", "river stones with a blue light, up each river from near the sea: read one for the way to the next, touch it again and the water carries you; the last wakes the spring at the source (its stone is the river's own)"], ["River compass", "worn, the HUD's arrow points up the river you're in, to its next waymark"], ["Rivers and lakes", "real ones (Natural Earth's), drawn as water; wade into one and you're told its name"], ["The aurora", "near the magnetic poles on dark, clear nights: tap the open sky to look up at it"], ["Rings", "round the Sun or a bright Moon, from thin ice running ahead of cloud: tap the open sky to look"], ["Your creature's name ▾", "change how it looks (its stats, with a moonseed)"], ["BLUESKY ▾", "sign in: your mutuals, their cairns, pigeons"]]),
+    ...group("The dream", [["Shrines", "columns of light: touch one awake for a minute's spell, and again while it holds to enter its dream"], ["Dreams", "gather three lights for a gem"], ["RHIZOME ▾", "set gems; linked ones wake boosts and powers (Wings: flight)"], ["BAG ▾", "what you carry and wear (the prism shows the gold highways: ride one from a ley node's stones)"], ["ATLAS ▾", "a map of where you've been (the rest is cloud): tap a place you found to go back"], ["Waymarks", "river stones with a blue light, up each river from near the sea: read one for the way to the next, touch it again and the water carries you; the last wakes the spring at the source (its stone is the river's own)"], ["River compass", "worn, the HUD's arrow points up the river you're in, to its next waymark"], ["Rivers and lakes", "real ones (Natural Earth's), drawn as water; wade into one and you're told its name"], ["The aurora", "near the magnetic poles on dark, clear nights: tap the open sky to look up at it"], ["Rainbows", "opposite a low Sun when there's rain that way (and by a bright Moon, now and then): tap the open sky to look"], ["Rings", "round the Sun or a bright Moon, from thin ice running ahead of cloud: tap the open sky to look"], ["Your creature's name ▾", "change how it looks (its stats, with a moonseed)"], ["BLUESKY ▾", "sign in: your mutuals, their cairns, pigeons"]]),
     h("details", { class: "credits" }, h("summary", {}, "Credits"), ...credits()),
   ], { trigger: helpBtn, classes: ["help"] });
 }
@@ -4123,6 +4200,9 @@ function frame() {
   const underwater = view.underwater;
   snowTick(t, dt, unixAt(t), day, underwater, view.ll.lat);
   if (snowy.veil > 0.01) { hemi.color.lerp(SNOW_LIGHT, 0.6 * snowy.veil); hemi.intensity += 1.3 * snowy.veil * day; } // a snowy day is bright all round, and has no shadows
+  rainTick(t, dt, unixAt(t), day, underwater, view.ll.lat);
+  const gloom = rainy.veil * (1 - 0.8 * rainy.open); // the Sun in a gap lights the rain up instead
+  sunLight.intensity *= 1 - 0.55 * gloom;
   // Above water the fog is aerial perspective, not a wall: it thickens only
   // toward the real horizon, which recedes as you climb.
   if (underwater) { scene.fog.color.setHex(0x0b3b6e); scene.fog.near = 5; scene.fog.far = 700; }
@@ -4151,6 +4231,12 @@ function frame() {
       scene.fog.color.lerp(mistColour.setRGB(0.84, 0.84, 0.93).multiplyScalar(0.05 + 0.95 * day + 0.08 * moonlit.land * (1 - day)), k * 0.92);
       scene.fog.far = snowSight(scene.fog.far, k, 700 * sightOf(body().perception));
       scene.fog.near = Math.min(scene.fog.near, scene.fog.far * (0.25 - 0.21 * k));
+    }
+    if (rainy.veil > 0.01) { // rain hides less, and greys it
+      const k = rainy.veil;
+      scene.fog.color.lerp(mistColour.setRGB(0.4, 0.42, 0.56).multiplyScalar(0.05 + 0.95 * day + 0.08 * moonlit.land * (1 - day)), 0.75 * gloom + 0.15 * k);
+      scene.fog.far = snowSight(scene.fog.far, k, 2600 * sightOf(body().perception));
+      scene.fog.near = Math.min(scene.fog.near, scene.fog.far * (0.25 - 0.18 * k));
     }
   }
   if (world) world.highways.group.visible = !underwater && seesLey();
@@ -4192,7 +4278,7 @@ function frame() {
     world.plants.group.visible = world.insects.group.visible = world.critters.group.visible = world.fish.group.visible = life;
     if (life) {
       window.__dream.plants = world.plants.update(state.pos.x, state.pos.z, t, camera.position, detail.scale);
-      window.__dream.insects = world.insects.update(state.pos.x, state.pos.z, unix % 86400, sunState.altitude);
+      window.__dream.insects = world.insects.update(state.pos.x, state.pos.z, unix % 86400, sunState.altitude, rainy.amount > 0.25);
       const me = { x: state.pos.x, y: state.pos.y, z: state.pos.z, speed: Math.hypot(state.speed, state.vy), ground: Math.max(0, world.terrain.heightAt(state.pos.x, state.pos.z)), target: state.target?.critter ?? null };
       critterNews(world.critters.update(t, unix, sunState.altitude, me, (x, z) => world.terrain.heightAt(x, z) > 0.5 && !world.terrain.wet?.(x, z)), t, sunState.altitude);
       window.__dream.critters = world.critters.counts;
@@ -4256,7 +4342,7 @@ function frame() {
   } else {
     curveUniform.value.copy(camera.position); // the Earth curves away from the eye
     hemi.intensity += 2.2 * lightningTick(unix); // a close flash lights the land for a moment
-    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: snowy.veil > 0.01 ? { color: scene.fog.color, ...clearAir } : scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : Math.max(vfog.mist, Math.min(1, snowy.veil * 1.25)), shade: 1 - 0.8 * snowy.veil, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), meteors: meteorTick(t, realNow(), view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
+    skyPass.update({ frame: world ? world.frame : makeFrame(view.ll.lat, view.ll.lon), camera, unix, sun: { altitude: sunState.altitude, dir }, day, fog: snowy.veil > 0.01 || rainy.veil > 0.01 ? { color: scene.fog.color, ...clearAir } : scene.fog, clouds: !underwater && !state.ride && !state.realm && !!world, underwater: underwater || !!state.realm, steps: 20 + 44 * detail.scale, mist: underwater || state.realm ? 0 : Math.max(vfog.mist, Math.min(1, snowy.veil * 1.25), 0.8 * gloom), shade: 1 - 0.8 * Math.max(snowy.veil, gloom), shafts: rainy.on ? rainy.shafts : 0, bow: underwater || state.realm || state.ride || rainy.bowK < 0.005 ? null : { dir: rainy.bowDir, k: rainy.bowK * (1 - THREE.MathUtils.smoothstep(camera.position.y, rainy.base, rainy.base + 800)), by: rainy.bowBy }, moonlight: moonlit.on ? moonlit : null, figure: starsTick(t, unix, view.ll, underwater), meteors: meteorTick(t, realNow(), view.ll, underwater), halo: haloTick(t, dt, unixAt(t), sunState.altitude, dir, view.ll, underwater), aurora: auroraTick(t, unix, sunState.altitude, view.ll, underwater), sky: skyNow(unix + (days ? sunAhead(days.age) * days.fade : 0), view.ll, t) });
     placeSkyLabels(day);
     worldSpell();
     if (worldview.active) { skyPass.render(renderer, scene, camera, worldview.target(renderer)); worldview.render(renderer, t); }
@@ -4290,6 +4376,7 @@ function worldView(dt, t) {
   footLift += ((state.mode === "water" ? 0 : creature.foot) - footLift) * Math.min(1, dt * 6);
   creature.group.position.set(p.x, p.y + footLift + hopY + (state.mode === "water" ? Math.sin(t * 2) * 0.4 : 0), p.z);
   creature.group.rotation.y = state.heading;
+  creature.group.rotation.z = shakeRoll(t - rainy.shook); // shaking off the rain
   creature.update(t, { mode: state.mode, speed01: Math.min(1, Math.abs(state.speed) / (state.mode === "air" ? sp.fly : state.mode === "water" ? sp.swim : sp.run)) });
   // A shape spell: giant, tiny, stretched. It scales the body after it breathes, lifts it to its new feet, and moves the camera to suit.
   const sh = shapeOf(spells.shape?.id, spellNow("shape").w);
@@ -4337,6 +4424,7 @@ function rideView(dt, t) {
   }
   creature.group.position.copy(rideOrigin);
   creature.group.rotation.y = state.heading;
+  creature.group.rotation.z = 0;
   creature.update(t, { mode: "air", speed01: r.leaving ? 0.2 : 1 });
   director.update({ t, dt, subject: rideOrigin, heading: state.heading, mode: "air", speed01: r.leaving ? 0.2 : 1, riding: true, rig: cameraRig(), heightAt: null, goal: null, sunDir: sunInfo.dir, gold: 0, scale: creature.size });
   rideFx.update(r, makeFrame(ll.lat, ll.lon), t, state.heading, dt);

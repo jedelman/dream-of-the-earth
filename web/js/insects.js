@@ -159,10 +159,10 @@ export function buildInsects(frame, terrain) {
       }
       return out;
     },
-    update(x, z, clock, sunAltitude) {
+    update(x, z, clock, sunAltitude, wet = false) {
       if (!centre || Math.hypot(x - centre.x, z - centre.z) > REGROW_M) settle(x, z);
       time.value = clock;
-      butterflies.visible = sunAltitude > 3;
+      butterflies.visible = sunAltitude > 3 && !wet; // they sit out the rain
       night.value = Math.max(0, Math.min(1, (-sunAltitude - 2) / 6));
       fireflies.visible = night.value > 0;
       return { butterflies: butterflies.count, fireflies: fgeo.drawRange.count };

@@ -10,7 +10,7 @@ import { AURORA_MIRROR_GLSL, auroraUniforms } from "./auroraglsl.js";
 import { MOON_WATER_GLSL, moonUniforms } from "./moonglsl.js";
 import { ROUGH } from "./moonlight.js";
 
-const WAVES = /* glsl */ `
+export const WAVES = /* glsl */ `
   // xy: direction (unit), z: wavelength (m), w: amplitude (m). Speed follows from
   // the deep-water dispersion relation, c = sqrt(g * wavelength / 2π).
   const int NW = 6;

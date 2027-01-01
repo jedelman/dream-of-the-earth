@@ -4,7 +4,7 @@
 import { mulberry32 } from "./rng.js";
 
 let ctx = null, master = null, noiseBuf = null;
-let muted = false, unlocked = false;
+let muted = false, unlocked = false, rainGain = null;
 try { muted = localStorage.getItem("dream-muted") === "1"; } catch { /* private mode: not remembered */ }
 
 function audio() {
@@ -102,6 +102,24 @@ export const sound = {
     if (km < 3) noise(t, 0.3, v * 0.7, "highpass", 2600, 900, 0.7); // the crack
     noise(t + 0.05, 2.5 + km * 0.12, v, "lowpass", Math.max(90, 420 - km * 16), 50, 0.9);
     noise(t + 0.5 + km * 0.03, 2.2 + km * 0.08, v * 0.6, "lowpass", 180, 40, 1.2);
+  },
+  /** Rain falling, as long as it falls: level 0 (none) to 1 (pouring). Called every frame; it eases. */
+  rain(level = 0) {
+    if ((!rainGain && level < 0.02) || !audio()) return;
+    if (!rainGain) { // a low wash, and a brighter patter over it
+      rainGain = ctx.createGain();
+      rainGain.gain.value = 0;
+      rainGain.connect(master);
+      for (const [type, f0, v, rate] of [["lowpass", 900, 0.5, 0.7], ["bandpass", 5200, 0.28, 1]]) {
+        const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        s.buffer = noiseBuf; s.loop = true; s.playbackRate.value = rate;
+        f.type = type; f.frequency.value = f0; f.Q.value = 0.6; g.gain.value = v;
+        s.connect(f).connect(g).connect(rainGain);
+        s.start();
+      }
+    }
+    const want = 0.3 * Math.min(1, level) ** 0.8;
+    if (Math.abs(want - (rainGain.want ?? 0)) > 0.004 || (want === 0 && rainGain.want)) { rainGain.want = want; rainGain.gain.setTargetAtTime(want, ctx.currentTime, 0.8); }
   },
   /** A butterfly's two quick chirps. */
   chirp() {
