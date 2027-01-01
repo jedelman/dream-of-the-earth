@@ -18,6 +18,7 @@ import { R_EARTH } from "./geo.js";
 import { cloudLight, moonTint, SHADOW } from "./moonlight.js";
 import { AURORA_GLSL } from "./auroraglsl.js";
 import { HALO_GLSL, dogsOf } from "./halo.js";
+import { BOW_GLSL, SHOWER, WET_CLOUD } from "./rainfall.js";
 import { STARS_GLSL, MOST_LINES, CELLS, starCells } from "./stars.js";
 import { METEORS_GLSL, MOST, meteorColour } from "./meteors.js";
 import { BOLT_CELL_KM, FLASH_SLOT, FLASH_ODDS, STORM_FLASH, FLASH_LEN, CELL_OFF } from "./lightning.js";
@@ -68,7 +69,7 @@ const fragmentShader = /* glsl */ `
   uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime, uFlashOn, uMist;
   uniform vec3 uMoonDir; uniform float uMoonUp;
   uniform vec4 uPlanets[8]; uniform vec3 uPlanetCols[8]; uniform float uPlanetDay;
-  uniform float uShadow;
+  uniform float uShadow, uShafts;
   uniform vec4 uAur;  // the aurora (aurora.js): x, z toward the pole it's round; km to the oval's near edge (+ that way); its width (km)
   uniform vec2 uAurK; // how strongly it shows here (0 for none), and how busy the night is (0..1)
   varying vec2 vUv;
@@ -234,11 +235,14 @@ const fragmentShader = /* glsl */ `
     float b = texture(tNoise, p).r * 0.62 + mix(fine, 0.5, far) * 0.38;
     return clamp((b * prof - (1.0 - cover)) / max(cover, 0.05) * 1.6, 0.0, 1.0);
   }
-  // Rain beneath a storm: streaks, falling.
-  float rain(vec2 q, float alt, float storm, float base) {
-    if (storm < 0.25 || alt < 0.0 || alt > base) return 0.0;
+  // Rain beneath a storm: streaks, falling. And fainter, under a thick cloud's showers (as rainfall.js: the same rain that falls on you there).
+  float rain(vec2 q, float alt, float storm, float base, float cover) {
+    if (alt < 0.0 || alt > base) return 0.0;
+    float k = smoothstep(0.25, 0.6, storm);
+    if (uShafts > 0.0 && cover > ${WET_CLOUD[0].toFixed(2)}) k = max(k, 0.5 * uShafts * smoothstep(${WET_CLOUD[0].toFixed(2)}, ${WET_CLOUD[1].toFixed(2)}, cover) * smoothstep(${SHOWER.from.toFixed(2)}, ${SHOWER.to.toFixed(2)}, texture(tWeather, q / ${SHOWER.km.toFixed(1)} + vec2(${SHOWER.off.map((x) => x.toFixed(2)).join(", ")})).r));
+    if (k <= 0.0) return 0.0;
     float s = texture(tNoise, vec3(q.x * 2.0, alt * 0.0001 + uTime * 0.04, q.y * 2.0)).r;
-    return smoothstep(0.25, 0.6, storm) * smoothstep(0.3, 0.75, s);
+    return k * smoothstep(0.3, 0.75, s);
   }
   float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5); } // ×4π: 1 when isotropic
   // Lightning (12-16, as lightning.js, bit for bit): the storm's air in cells riding the wind, the clock in slots; a hash
@@ -322,7 +326,7 @@ const fragmentShader = /* glsl */ `
       float cover, storm, base; weather(q, lat, pos.xz, cover, storm, base);
       float fog = fogAt(t);
       if (isRain) {
-        float r = rain(q, alt, storm, base);
+        float r = rain(q, alt, storm, base, cover);
         if (r <= 0.0) continue;
         float a = 1.0 - exp(-SIGMA_RAIN * r * dt);
         vec3 col = mix(uAmbBot, uAmbTop, 0.35) * 0.8 + vec3(0.78, 0.82, 1.0) * 1.5 * flashAt(q, base, base, storm);
@@ -418,6 +422,7 @@ const fragmentShader = /* glsl */ `
   }
 
   ${HALO_GLSL}
+  ${BOW_GLSL}
   ${STARS_GLSL}
   ${METEORS_GLSL}
   vec3 skyColor(vec3 d) {
@@ -538,6 +543,7 @@ const fragmentShader = /* glsl */ `
     }
     // Down in the valley fog: the sky and the clouds above it are lost in the murk (the land is fogged by its own shaders).
     if (uMist > 0.0) { bg = mix(bg, uFogCol, uMist * (open ? 1.0 : fogAt(tScene))); sunMask *= 1.0 - uMist; }
+    bg = bowed(bg, rd, tScene); // the rainbow, in the rain between you and everything past it (rainfall.js)
     gl_FragColor = vec4(bg, sunMask);
   }`;
 
@@ -599,7 +605,7 @@ export function buildSkyShader() {
     uKeyDir: U(new THREE.Vector3(0, 1, 0)), uKeyCol: U(new THREE.Color()),
     uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunCol: U(new THREE.Color()), uAmbTop: U(new THREE.Color()), uAmbBot: U(new THREE.Color()),
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
-    uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uMist: U(0),
+    uFogNear: U(1), uFogFar: U(2), uStars: U(0), uSunUp: U(1), uClouds: U(1), uUnder: U(0), uSteps: U(48), uTime: U(0), uFlashOn: U(1), uShadow: U(0), uShafts: U(0), uBowDir: U(new THREE.Vector3(0, 1, 0)), uBowK: U(new THREE.Vector4(0, 0, 1, 1)), uMist: U(0),
     uMoonDir: U(new THREE.Vector3(0, -1, 0)), uMoonUp: U(0), uPlanetDay: U(0), uAur: U(new THREE.Vector4(0, -1, 1e4, 1)), uAurK: U(new THREE.Vector2(0, 0)),
     uHaloDir: U(new THREE.Vector3(0, 1, 0)), uHaloK: U(new THREE.Vector3(0, 0, 0)), uDogs: U([new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0)]),
     tStars: U(starTexture()), uToSky: U(new THREE.Matrix3()), uPx: U(0.005), uFigMid: U(new THREE.Vector3(0, 0, 1)), uFig: U(new THREE.Vector4(0, 0, 0, 1)),
@@ -635,9 +641,11 @@ export function buildSkyShader() {
      * moonlight: what the Moon gives (moonOnLand's { aloft, land }), or null;
      * figure: the constellation being drawn ({ f, drawn (lines so far), k (0..1) }, from stars.js), or null;
      * halo: the ring round the Sun or the Moon ({ by, ring, dogs }, eased, from halo.js), or null;
+     * shafts: how much of the showers' rain reaches the ground here (0..1, rainfall.js), for the shafts under ordinary cloud;
+     * bow: the rainbow ({ dir toward its light, k (0..1), by "sun" or "moon" }, from rainfall.js), or null;
      * meteors: the shooting stars falling now ({ a, b, head, light, train, km }, from meteors.js), the brightest first.
      */
-    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, shade = 1, aurora = null, moonlight = null, halo = null, figure = null, meteors = [] }) {
+    update({ frame, camera, unix, sun, day, fog, clouds, underwater, steps, sky = null, mist = 0, shade = 1, aurora = null, moonlight = null, halo = null, figure = null, meteors = [], shafts = 0, bow = null }) {
       // The Moon and the planets (astro.js, through main): directions, and how much they show (faint by day).
       if (sky) {
         uniforms.uMoonDir.value.copy(sky.moon);
@@ -658,6 +666,9 @@ export function buildSkyShader() {
         uniforms.uMetA.value[i].copy(m.a); uniforms.uMetB.value[i].copy(m.b);
         uniforms.uMetCol.value[i].set(...meteorColour(m.km)); uniforms.uMetK.value[i].set(m.head, m.light, m.train);
       });
+      uniforms.uShafts.value = shafts;
+      if (bow && bow.k > 0.003) { uniforms.uBowDir.value.copy(bow.dir); uniforms.uBowK.value.set(bow.k, bow.by === "sun" ? bow.k : 0, bow.by === "sun" ? 1 : 0.35, bow.by === "sun" ? 0.45 + 0.55 * day : 0.75); }
+      else uniforms.uBowK.value.x = 0;
       // The ring and its dogs: gone as the camera climbs through the ice itself (about 9 km up), and never under water.
       const ringDir = halo?.by === "sun" ? sun.dir : sky?.moon, high = 1 - Math.min(1, Math.max(0, (camera.position.y - 7000) / 2000));
       if (halo?.by && ringDir && !underwater && high > 0) {

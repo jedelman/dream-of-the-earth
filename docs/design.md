@@ -3043,8 +3043,32 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Not true to life, or not done:** the snow on the ground is still the season's, not this storm's; only your own
        creature gathers it, not mutuals' or what you wear; it makes no sound and doesn't hush any; the weather only drifts
        east and west, so some latitudes have snowier winters than others for no good reason (Tromsø gets little). There's no
-       rain near you yet either, only the shafts under storms. Frame rate on a real phone **unverified**. Nothing stored or
+       rain near you yet either, only the shafts under storms (it falls since 1-1, below). Frame rate on a real phone **unverified**. Nothing stored or
        sent; no new data, records, lexicons or scopes.
+   - **Rain, and the rainbow (built 1-1, overnight; `rainfall.js`, `rainfx.js`, `rainTick` in `main.js`, `BOW_GLSL` in the sky
+     shader):** the falling snow's own "There's no rain near you yet either", top of the 12-31 night's "Next".
+     - **No new data.** Showers ride the wind as a field of their own, and fall where the sky has thick cloud (or a storm) and
+       it's too warm to snow. Deserts and Mediterranean summers let little of it reach the ground. The same for everyone at the
+       same moment. Ordinary cloud has faint shafts under its showers now, from the same field, so rain you see far off is
+       rain you can walk into.
+     - **What you see:** streaks that slant with the wind, rings where drops land (on the sea they ride its waves), greyer hills. You
+       hear it. Butterflies sit it out; frogs sing in it, even by day.
+     - **Your creature gets wet.** Stop for a few seconds once it's soaked and it shakes itself, nose to tail.
+     - **The bow:** with the Sun lower than about 40°, a gap in the cloud toward it, and rain on the other side of you. Its place
+       isn't drawn by eye: light bounced once in a drop gathers 42.3° (red) to 40.6° (violet) from straight back, and bounced
+       twice, 50.5° to 53.6° with the colours turned round, with a darker sky between. So a low Sun makes a high bow, it comes
+       down in front of the land, and it's round you wherever you go. The log says which way and how high.
+     - **Moonbows,** pale, by a bright Moon on a dark night.
+     - **Tap the open sky** and the camera looks at it, wide enough for both bows on a wide screen.
+     - **My calls, not Jason's:** how often, how thick, how bright the bow is, the shake, the sound, the words.
+     - **Verified:** 6 tests (`test/rainfall.test.js`; the bow's angle also by brute force). Headless, no page errors: central Ireland
+       (desktop and Pixel 7, real taps on the sky), Oregon (Pixel 7; rain ahead, none on you), the sea off Kerry, a downpour in
+       the Congo against `main` at the same instant, a moonbow over the Amazon on 20 January. 5.9 fps in the rain against
+       `main`'s 6.5 (software rendering). Shots in `docs/shots/2027-01-01-rain-and-rainbows/`.
+     - **Not true to life, or not done:** the weather only drifts east and west, so some latitudes get far too much rain (London, the
+       equator) and some too little (Bergen); water doesn't mirror the bow; trees don't keep the rain off; only your own
+       creature shakes; nothing stays wet. Nobody has heard the sound, and frame rate on a real phone is **unverified**. Nothing
+       stored or sent; no new data, records, lexicons or scopes.
    - **Distance tiers (11-08, Jason: "poly reduction at distance for the zoom"):**
      - **Near:** within 250 m of the camera a plant is its full shape (up to 64 triangles). Grass and moss
        draw within 400 m of the camera and have no far shape.

@@ -51,6 +51,9 @@ In the cold, lakes and rivers freeze: walk out onto one, run and let go to slide
 And it snows, under thick cloud wherever it's cold enough: the hills go, and it settles on you if you keep still. Now and then
 a flake lands on your creature's nose, big enough to see its shape, and the log tells you how cold it was where it grew.
 
+Where it's warmer it rains. Stop a moment when you're soaked and your creature shakes itself dry. When the Sun is low in a gap of the
+cloud and there's rain on the other side of you, look for the rainbow (tap the open sky); by a bright Moon, a moonbow.
+
 **Biomes:** the land is coloured by its real climate (the Köppen-Geiger map), and ground that rises above its
 surroundings turns colder, one step per 900 m. Ten charismatic trees, each its own genus and body plan, grow
 where they belong, the same on every phone: kapok and banyan over the rainforest, baobab and umbrella thorn on
