@@ -214,7 +214,7 @@ export function promptFor(c) {
   }
   if (c.kind === "butterfly") return `Greet the ${hueName(c.hue)} butterfly`;
   if (c.kind === "firefly") return "Cup the firefly";
-  if (c.kind === "water") return c.water === "sea" ? "Splash the sea" : c.ice >= BEARS_CM ? "Knock on the ice" : `Drink from ${waterName(c)}`;
+  if (c.kind === "water") return c.ice >= BEARS_CM ? "Knock on the ice" : c.water === "sea" ? "Splash the sea" : `Drink from ${waterName(c)}`;
   if (c.kind === "find") return `Pick up the ${c.name}`;
   if (c.kind === "shrine" && c.dream) return `Enter the dream of ${c.name}`;
   if (c.kind === "shrine" && c.wake) return `Wake ${c.name}`;
