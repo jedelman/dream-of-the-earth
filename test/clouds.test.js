@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { windSign, cloudiness, driftLon, WIND } from "../web/js/cloudfield.js";
-import { weatherAt, airKm, windKm, CLOUD_BASE } from "../web/js/weather.js";
+import { weatherAt, airKm, windKm, northKm, CLOUD_BASE } from "../web/js/weather.js";
 import { makeNoise3, makeWeather, sampleWrap2 } from "../web/js/skynoise.js";
 
 test("prevailing winds: trades from the east, westerlies, polar easterlies", () => {
@@ -27,16 +27,28 @@ test("the subtropical highs are the clearest band, and storms live in the tropic
 test("the weather is the same for everyone and rides the wind", () => {
   const t = 1762560000, lat = 10;
   assert.deepEqual(weatherAt(lat, 40, t), weatherAt(lat, 40, t));
-  // Ten minutes later the trades have carried the same air WIND × 600 m west.
+  // Ten minutes later the trades have carried the same air WIND × 600 m west, and it has wandered a little north or south.
   const dLon = (WIND * 600) / (111320 * Math.cos((lat * Math.PI) / 180));
   for (const lon of [40, 41.3, 39.2]) {
-    const a = weatherAt(lat, lon, t), b = weatherAt(lat, lon - dLon, t + 600);
+    const a = weatherAt(lat, lon, t), la = lat + (northKm(t + 600) - northKm(t)) / 111.32, b = weatherAt(la, ((lon - dLon) * Math.cos((lat * Math.PI) / 180)) / Math.cos((la * Math.PI) / 180), t + 600);
     assert.ok(Math.abs(a.n - b.n) < 1e-3, `${a.n} vs ${b.n}`);
   }
   assert.ok(windKm(t) >= 0 && windKm(t) < 40000);
   const [x0] = airKm(lat, 40, t), [x1] = airKm(lat, 40, t + 1000);
   assert.ok(Math.abs(x1 - x0 - (WIND * 1000) / 1000) < 1e-6); // the air moves west, so the place moves east through it
   for (const lon of [0, 90]) { const w = weatherAt(-5, lon, t); assert.ok(w.top >= CLOUD_BASE && w.cover >= 0 && w.cover <= 1); }
+});
+
+test("the weather wanders north and south, gently, so every latitude gets its share of rain in the end", () => {
+  const t0 = Date.UTC(2027, 0, 1) / 1000;
+  let lo = Infinity, hi = -Infinity, fastest = 0;
+  for (let h = 0; h < 24 * 365; h++) { const n = northKm(t0 + h * 3600); lo = Math.min(lo, n); hi = Math.max(hi, n); fastest = Math.max(fastest, Math.abs(northKm(t0 + h * 3600 + 60) - n) / 0.06); }
+  assert.ok(hi - lo > 2000, `${lo} to ${hi}`); // well past the field's own 700 km, so no latitude keeps one strip of it
+  assert.ok(fastest < 10, `${fastest} m/s`); // about as fast as the wind, no more
+  // Places in one belt get near the same cloud over a year; before, London had three times Norfolk's.
+  const year = (lat, lon) => { let c = 0, n = 0; for (let h = 0; h < 24 * 365; h += 5, n++) c += weatherAt(lat, lon, t0 + h * 3600).cover; return c / n; };
+  const all = [[36.85, -76.3], [51.5, -0.1], [47.6, -122.3], [60.4, 5.3], [48.9, 2.3]].map(([a, b]) => year(a, b));
+  assert.ok(Math.max(...all) / Math.min(...all) < 1.35, all.map((v) => v.toFixed(2)).join(" "));
 });
 
 test("sky noise is seeded and tiles seamlessly", () => {

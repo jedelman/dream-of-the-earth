@@ -3041,8 +3041,8 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
      - **Found on the way:** closing in the fog also cut off the clouds, so light snow fell out of a clear pink sky; the sky
        pass now keeps the clear air's distances and takes the snow as a veil.
      - **Not true to life, or not done:** the snow on the ground is still the season's, not this storm's; only your own
-       creature gathers it, not mutuals' or what you wear; it makes no sound and doesn't hush any; the weather only drifts
-       east and west, so some latitudes have snowier winters than others for no good reason (Tromsø gets little). There's no
+       creature gathers it, not mutuals' or what you wear; it makes no sound and doesn't hush any; the weather only drifted
+       east and west (until 1-2, below), so some latitudes have snowier winters than others for no good reason (Tromsø gets little). There's no
        rain near you yet either, only the shafts under storms (it falls since 1-1, below). Frame rate on a real phone **unverified**. Nothing stored or
        sent; no new data, records, lexicons or scopes.
    - **Rain, and the rainbow (built 1-1, overnight; `rainfall.js`, `rainfx.js`, `rainTick` in `main.js`, `BOW_GLSL` in the sky
@@ -3065,7 +3065,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        (desktop and Pixel 7, real taps on the sky), Oregon (Pixel 7; rain ahead, none on you), the sea off Kerry, a downpour in
        the Congo against `main` at the same instant, a moonbow over the Amazon on 20 January. 5.9 fps in the rain against
        `main`'s 6.5 (software rendering). Shots in `docs/shots/2027-01-01-rain-and-rainbows/`.
-     - **Not true to life, or not done:** the weather only drifts east and west, so some latitudes get far too much rain (London, the
+     - **Not true to life, or not done:** the weather only drifted east and west (until 1-2, below), so some latitudes got far too much rain (London, the
        equator) and some too little (Bergen); water doesn't mirror the bow; trees don't keep the rain off; only your own
        creature shakes; nothing stays wet. Nobody has heard the sound, and frame rate on a real phone is **unverified**. Nothing
        stored or sent; no new data, records, lexicons or scopes.
@@ -3093,10 +3093,25 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        differed). Headless, no page errors: the Beaufort Sea (real keys in and out of a lead, desktop and Pixel 7), the Bothnian Bay (walking
        out from shore with keys, and with taps on a Pixel 7), the Weddell Sea, a polar night, both poles from orbit. About 6.9 fps
        against `main`'s 7.0. Shots in `docs/shots/2027-01-02-sea-ice/`.
+     - **Seen by Jason on his phone (1-2):** "Oh this is so cool!" and "Looks great on my phone!"
      - **Not true to life, or not done:** the edges were compared with real ones from memory **(unverified)**; Cook Inlet and the Baltic get
        too much, and no ice drifts out of where it grew (so none down East Greenland into warmer water); floes don't move; no icebergs,
        seals or bears; where new ice breaks up, a world keeps the ice it was grown with. Frame rate on a real phone **unverified**.
        Nothing stored or sent; no new data, records, lexicons or scopes.
+   - **The weather wanders (built 1-2; `northKm` in `weather.js`, mirrored in the sky shader):** asked on 1-1 and 1-2 whether it
+     should go north and south too, Jason: "Yes let it wander!"
+     - **Why:** the sky's air only went east and west, so each latitude saw one strip of the weather field for ever.
+     - **What it does:** the whole sky's air also swings north and south, up to about 2,500 km, in three swings (5, 20 and 88 days) that
+       never come round together. By the clock alone, so it's the same for everyone and nothing tears between latitudes. Clouds,
+       showers, snow, lightning and the ice behind the rings all ride it.
+     - **Measured** over two years (the sky's own weather, without the land's part): rain in Norfolk 1% of the time → 10%, Bergen 2 → 10,
+       Seattle 4 → 11, London 26 → 11, New York 28 → 11; the Amazon 20 → 21 and the Sahara 0 → 1. So belts still differ, and
+       places within a belt don't. Rings round the Sun and Moon come a little oftener (London 15 → 20%).
+     - **My calls, not Jason's:** how far and how fast.
+     - **Verified:** 1 new test and two that had assumed an east-west sky. Headless, at moments when the old sky would have been the
+       opposite: Norfolk in rain and Norfolk clear.
+     - **Not true to life:** within a belt everywhere is now equally wet, so Bergen gets no more rain than Paris but for its mountains. Nothing
+       stored or sent; no new data, records, lexicons or scopes.
    - **Distance tiers (11-08, Jason: "poly reduction at distance for the zoom"):**
      - **Near:** within 250 m of the camera a plant is its full shape (up to 64 triangles). Grass and moss
        draw within 400 m of the camera and have no far shape.

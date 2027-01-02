@@ -19,9 +19,17 @@ export const weatherField = () => (field ??= makeWeather(WEATHER_SIZE));
 /** Kilometres the air has moved with the wind by unix time (wrapped every 40,000 km). */
 export const windKm = (unixSeconds) => ((WIND * unixSeconds) / 1000) % 40000;
 
+// The weather wanders north and south as well (1-2; Jason: "Yes let it wander!"). Until then it only went east and west, so
+// each latitude saw the same strip of the field for ever: London was soaked and Norfolk dry. Three slow swings, [km, days,
+// where in it it starts], that never come round together: days, weeks, and a season's. The whole sky's together, by the
+// clock alone, so nothing tears between one latitude and the next.
+export const WANDER = [[260, 5.3, 0.13], [800, 19.7, 0.58], [1500, 88.1, 0.31]];
+/** Kilometres the air has wandered north (or, below 0, south) by unix time. */
+export const northKm = (unixSeconds) => WANDER.reduce((s, [km, days, at]) => s + km * Math.sin(2 * Math.PI * (((unixSeconds / 86400 / days) % 1) + at)), 0);
+
 /** Where a place sits in the drifting air, in km. */
 export function airKm(lat, lon, unixSeconds) {
-  return [lon * KM_PER_DEG * Math.cos((lat * Math.PI) / 180) - windSign(lat) * windKm(unixSeconds), lat * KM_PER_DEG];
+  return [lon * KM_PER_DEG * Math.cos((lat * Math.PI) / 180) - windSign(lat) * windKm(unixSeconds), lat * KM_PER_DEG - northKm(unixSeconds)];
 }
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
