@@ -13,7 +13,7 @@
 // not adapted from any one shader.
 import * as THREE from "three";
 import { makeNoise3 } from "./skynoise.js";
-import { weatherField, windKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON, LAKE_STORM_KM, LAKE_STORM_LAT } from "./weather.js";
+import { weatherField, windKm, northKm, makeOrography, WEATHER_SIZE, WEATHER_KM, CLOUD_BASE, KM_PER_DEG, UPWIND_M, OROGRAPHY_M, LENS_KM, LENS_UP, LENS_HALF, LENS_C, LENS_FOOT, BREEZE_FAR, VALLEY_RISE, declination, MONSOON_LAG, RAIN_EDGE, MONSOON_REACH, MONSOON_SEA, MONSOON_WIND, MONSOON_LON, LAKE_STORM_KM, LAKE_STORM_LAT } from "./weather.js";
 import { R_EARTH } from "./geo.js";
 import { cloudLight, moonTint, SHADOW } from "./moonlight.js";
 import { AURORA_GLSL } from "./auroraglsl.js";
@@ -63,7 +63,7 @@ const fragmentShader = /* glsl */ `
   uniform mat4 uCamWorld;
   uniform vec3 uCam;
   uniform float uLogFar;
-  uniform float uLat0, uLon0, uKx, uKz, uWindKm;
+  uniform float uLat0, uLon0, uKx, uKz, uWindKm, uNorthKm; // how far the air has come: east or west, and north
   uniform vec3 uKeyDir, uKeyCol; // what lights the clouds and casts their shadows: the Sun, or on a dark night the Moon
   uniform vec3 uSunDir, uSunCol, uAmbTop, uAmbBot, uZenith, uHorizon, uHalo, uSunDisc, uFogCol;
   uniform float uFogNear, uFogFar, uStars, uSunUp, uClouds, uUnder, uSteps, uTime, uFlashOn, uMist;
@@ -100,7 +100,7 @@ const fragmentShader = /* glsl */ `
   vec2 airKm(vec3 pos, out float lat) {
     lat = uLat0 - pos.z / uKz;
     float lon = uLon0 + pos.x / uKx;
-    return vec2(lon * ${KM_PER_DEG} * cos(radians(lat)) - windSign(lat) * uWindKm, lat * ${KM_PER_DEG});
+    return vec2(lon * ${KM_PER_DEG} * cos(radians(lat)) - windSign(lat) * uWindKm, lat * ${KM_PER_DEG} - uNorthKm);
   }
   // The same weather as weather.js.
   // The land at a frame point: (height, broad height) in metres; sea level outside the texture.
@@ -217,7 +217,7 @@ const fragmentShader = /* glsl */ `
   // long across the wind.
   float lensFull(vec2 q, float lat) {
     if (gLens < 0.01) return 0.0;
-    vec2 g = vec2(q.x + windSign(lat) * uWindKm, q.y);
+    vec2 g = vec2(q.x + windSign(lat) * uWindKm, q.y + uNorthKm);
     float c = cos(6.2831853 * windSign(lat) * g.x / ${LENS_KM.toFixed(1)});
     if (c <= LENS_C) return 0.0;
     float foot = smoothstep(LENS_FOOT0, LENS_FOOT1, texture(tNoise, vec3(g.x / 23.0, 0.37, g.y / 19.0)).r);
@@ -601,7 +601,7 @@ export function buildSkyShader() {
   const uniforms = {
     tScene: U(rt.texture), tDepth: U(rt.depthTexture), tWeather: U(weather), tNoise: U(noise),
     uInvProj: U(new THREE.Matrix4()), uCamWorld: U(new THREE.Matrix4()), uCam: U(new THREE.Vector3()), uLogFar: U(1),
-    uLat0: U(0), uLon0: U(0), uKx: U(1), uKz: U(1), uWindKm: U(0),
+    uLat0: U(0), uLon0: U(0), uKx: U(1), uKz: U(1), uWindKm: U(0), uNorthKm: U(0),
     uKeyDir: U(new THREE.Vector3(0, 1, 0)), uKeyCol: U(new THREE.Color()),
     uSunDir: U(new THREE.Vector3(0, 1, 0)), uSunCol: U(new THREE.Color()), uAmbTop: U(new THREE.Color()), uAmbBot: U(new THREE.Color()),
     uZenith: U(new THREE.Color()), uHorizon: U(new THREE.Color()), uHalo: U(new THREE.Color(1, 0.86, 0.62)), uSunDisc: U(new THREE.Color(1, 0.945, 0.659)), uFogCol: U(new THREE.Color()),
@@ -713,6 +713,7 @@ export function buildSkyShader() {
       uniforms.uKz.value = R_EARTH * DEG;
       uniforms.uKx.value = R_EARTH * Math.cos(frame.lat0 * DEG) * DEG;
       uniforms.uWindKm.value = windKm(unix);
+      uniforms.uNorthKm.value = northKm(unix);
       uniforms.uTime.value = unix % 3600;
       uniforms.uUtcH.value = (unix / 3600) % 24;
       uniforms.uDecl.value = declination(unix);

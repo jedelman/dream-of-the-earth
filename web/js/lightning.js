@@ -23,7 +23,7 @@ export const CRAWL_KM = [7, 24]; // how far a crawler runs, km
 export const CRAWL_GROW = 0.35; // seconds it takes to branch out to its full length
 export const CELL_OFF = 65536; // added to cell indices before hashing, so the shader never converts a negative int to uint
 
-import { windKm, KM_PER_DEG } from "./weather.js";
+import { windKm, northKm, KM_PER_DEG } from "./weather.js";
 import { windSign } from "./cloudfield.js";
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -140,7 +140,7 @@ export function lightningLine(km, i = 0) {
 
 /** The place (lat, lon) of an air point qx, qz (km) at a moment, near lon0 (the inverse of airKm). */
 export function placeOfAir(qx, qz, unix, lon0) {
-  const lat = qz / KM_PER_DEG;
+  const lat = (qz + northKm(unix)) / KM_PER_DEG;
   let lon = (qx + windSign(lat) * windKm(unix)) / (KM_PER_DEG * Math.cos((lat * Math.PI) / 180));
   lon = lon0 + ((((lon - lon0 + 180) % 360) + 360) % 360) - 180;
   return { lat, lon };

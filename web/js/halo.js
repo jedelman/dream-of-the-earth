@@ -5,7 +5,7 @@
 // The ice here really does run ahead of the weather: it's thickest where weather.js has cloud coming in the next hours,
 // so the old saying holds in the dream (a ring round the Moon, rain soon), and the log can say how long.
 // Pure functions of the place and the real clock, so everyone sees the same ring. The sky shader draws it.
-import { weatherAt, weatherField, WEATHER_SIZE, KM_PER_DEG } from "./weather.js";
+import { weatherAt, weatherField, WEATHER_SIZE, KM_PER_DEG, northKm } from "./weather.js";
 import { sampleWrap2 } from "./skynoise.js";
 import { phaseLight, moonWay } from "./moonlight.js";
 
@@ -37,7 +37,7 @@ export function dogsOf(dir) {
 
 /** How much ice is in the high air, 0..1: its own slow field on the jet, where the big weather has cloud on the way. */
 export function iceVeil(lat, lon, unix) {
-  const x = lon * KM_PER_DEG * Math.cos(lat * DEG) - (JET * unix) / 1000, z = lat * KM_PER_DEG, f = weatherField();
+  const x = lon * KM_PER_DEG * Math.cos(lat * DEG) - (JET * unix) / 1000, z = lat * KM_PER_DEG - northKm(unix), f = weatherField();
   const high = 0.7 * sampleWrap2(f, WEATHER_SIZE, x / 5200 + 0.23, z / 5200 + 0.67) + 0.3 * sampleWrap2(f, WEATHER_SIZE, x / 900 + 0.81, z / 900 + 0.11);
   const wet = smoothstep(0.42, 0.62, high);
   if (wet === 0) return 0;
