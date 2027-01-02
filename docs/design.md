@@ -2990,7 +2990,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        Darwin, Mumbai, Hobart and the Amazon month by month; no jumps from day to day). Headless with the page's clock moved: the
        Seine in January, April, July and October, Moscow, the Alps in December and July, California in February and August,
        Darwin in January and August, Virginia now, and the globe; no page errors. Shots in `docs/shots/2026-12-28-seasons/`.
-     - **Not true to life, or not done:** snow doesn't fall, it's only there (it falls since 12-31, below); there's no sea ice (rivers and
+     - **Not true to life, or not done:** snow doesn't fall, it's only there (it falls since 12-31, below); there's no sea ice (there is since 1-2, below; rivers and
        lakes freeze since 12-29, below); the atlas's map keeps its summer colours; a world keeps the season it was grown in until it regrows (every 15
        km); only the oaks shed. The class map is coarse, so a high town in a warm class stays green. Frame rate on a real
        phone **unverified**. Nothing stored or sent; no new data, records, lexicons or scopes.
@@ -3015,7 +3015,7 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        Siljan, on and off both the lake's shore and the river's bank with real keys, and Lake Geneva and the Rhine still open;
        no page errors. Shots in `docs/shots/2026-12-29-ice/`.
      - **Not true to life, or not done:** Lake Superior freezes right over (it seldom does); the lower Volga stays open (the
-       class map calls it too warm); thin ice lasts only a day or two; no sea ice, and the globe's lakes don't change. A world
+       class map calls it too warm); thin ice lasts only a day or two; no sea ice (since 1-2, below), and the globe's lakes don't change. A world
        keeps the ice it was grown with. Frame rate on a real phone **unverified**. Nothing stored or sent; no new data, records,
        lexicons or scopes.
    - **Falling snow (built 12-31, overnight; `snowfall.js`, `snowfx.js`, `snowTick` in `main.js`, `setSnow` in `creature.js`):**
@@ -3069,6 +3069,34 @@ Jason, 11-07: "Can we push this to 200 peers max? We don't have to sync animatio
        equator) and some too little (Bergen); water doesn't mirror the bow; trees don't keep the rain off; only your own
        creature shakes; nothing stays wet. Nobody has heard the sound, and frame rate on a real phone is **unverified**. Nothing
        stored or sent; no new data, records, lexicons or scopes.
+   - **Ice on the sea (built 1-2, overnight; `seaice.js`, `seaicefx.js`, the ice in `water.js`, `seaIceAt` and `underSeaIce` in
+     `main.js`):** the last of the seasons' "not done" list (Jason, 12-28: "Yes to seasons"), and on every "Next" since 12-29.
+     - **No new data.** The sea has no climate class, so its air is worked out from the coasts round it (their classes) and from
+       latitude: a sea shut in by cold land has that land's winters, open ocean a milder one. One thing neither could say, the
+       North Atlantic's warm water, is a rule (`DRIFT`). Salt water freezes at -1.8 °C and the ice thickens by the same law as a
+       lake's. In the south the deep water's warmth melts it from beneath, so most of it goes every summer.
+     - **Turned down:** NSIDC's Sea Ice Index, which has the real median edge. Its own pages (read 1-2) ask for a citation but state no
+       licence to redistribute, the same snag as #82's, and its data server can't be reached from the sandbox.
+     - **How it lies:** frozen fast to the shore over shallow water, one sheet; further out, pack: floes with leads of open water
+       between them, and ridges with blocks heaped on them where two were pushed together. New ice is small loose floes. Which
+       floe is where is a whole-number hash of the place, the same in the shader as in the game, so you stand on what you see and everyone
+       has the same leads.
+     - **On it and under it:** 10 cm bears you. Walk out from the beach, or swim to a floe and haul out. Slip into a lead and dive,
+       and you're under the ice, a blue ceiling with the leads as cracks of light; you can't come up through a floe, only in a lead. "(E)
+       Knock on the ice" (from above or beneath) says how thick it is, how much water is under it, and which month the sea opens.
+     - **From orbit** the Arctic is white to its edge in the real season, and a ring of ice grows round Antarctica by September.
+     - **What follows it:** the swell dies under ice; nobody born in the sea wakes under it; shores in snow are white, not bare seabed.
+     - **My calls, not Jason's:** the ocean's temperatures and the warm water's path (round numbers from memory), how many leads, the
+       look, the words, no breath to hold under the ice.
+     - **Verified:** 6 tests (`test/seaice.test.js`: 7 seas that freeze by March and are open in August, 9 that never bear you, the poles, no
+       leaps, the same floes from two worlds). In the browser the shader and the game agree on which points are ice (one in 262,144
+       differed). Headless, no page errors: the Beaufort Sea (real keys in and out of a lead, desktop and Pixel 7), the Bothnian Bay (walking
+       out from shore with keys, and with taps on a Pixel 7), the Weddell Sea, a polar night, both poles from orbit. About 6.9 fps
+       against `main`'s 7.0. Shots in `docs/shots/2027-01-02-sea-ice/`.
+     - **Not true to life, or not done:** the edges were compared with real ones from memory **(unverified)**; Cook Inlet and the Baltic get
+       too much, and no ice drifts out of where it grew (so none down East Greenland into warmer water); floes don't move; no icebergs,
+       seals or bears; where new ice breaks up, a world keeps the ice it was grown with. Frame rate on a real phone **unverified**.
+       Nothing stored or sent; no new data, records, lexicons or scopes.
    - **Distance tiers (11-08, Jason: "poly reduction at distance for the zoom"):**
      - **Near:** within 250 m of the camera a plant is its full shape (up to 64 triangles). Grass and moss
        draw within 400 m of the camera and have no far shape.

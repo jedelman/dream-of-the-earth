@@ -179,7 +179,9 @@ async function buildRing(frame, lat, lon, { zoom, cells, smooth }, hole) {
         // Subtle, stable per-facet variation, hashed on the global grid.
         const gi = Math.round((x0 * 256) / step) + i, gj = Math.round((y0 * 256) / step) + j;
         const n = (((gi * 73856093) ^ (gj * 19349663) ^ (alt * 83492791) ^ (zoom * 2654435761)) >>> 0) / 4294967296;
-        groundColor(c, ll.lat, ll.lon, h, h - sm, rise / run > 0.45, unix, n, 0.06);
+        // A facet with its middle under the sea and a corner out of it is shore: under snow in a cold winter, not bare seabed beside the ice.
+        const shore = h < 0 && Math.max(p[1], q[1], r[1]) > 0.2 && landSeason(koppenAt(ll.lat, ll.lon), ll.lat, unix, 0, 0).snow > 0.3;
+        groundColor(c, ll.lat, ll.lon, shore ? 0.5 : h, h - sm, rise / run > 0.45, unix, n, 0.06);
         for (let k = 0; k < 3; k++) cols.push(c.r, c.g, c.b);
       }
     }

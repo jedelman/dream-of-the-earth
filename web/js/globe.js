@@ -5,8 +5,9 @@
 // where you are.
 import { stars as realStars, starColour, sidereal } from "./stars.js";
 import * as THREE from "three";
-import { fetchDecoded, groundColor } from "./terrain.js";
+import { fetchDecoded, groundColor, snowColor } from "./terrain.js";
 import { ensureKoppen } from "./koppen.js";
+import { seaCmAt } from "./seaicefx.js";
 import { lonLatToTile, latLonToVec, vecToLatLon, R_EARTH } from "./geo.js";
 import { network, greatCircle } from "./ley.js";
 import { subsolarPoint } from "./sun.js";
@@ -265,7 +266,7 @@ export function buildGlobe() {
       const geo = new THREE.IcosahedronGeometry(R_EARTH, 31);
       const pos = geo.attributes.position;
       const cols = new Float32Array(pos.count * 3), wet = new Float32Array(pos.count);
-      const v = new THREE.Vector3();
+      const v = new THREE.Vector3(), ice = new THREE.Color();
       for (let i = 0; i < pos.count; i += 3) {
         // One colour per facet, from its centre; each vertex lifted by its own height.
         let clat = 0, ch = 0;
@@ -282,14 +283,19 @@ export function buildGlobe() {
         }
         const steep = Math.max(...lls) - Math.min(...lls) > 1800;
         // From orbit, the ocean is water, not seafloor: bright in the shallows, deep offshore.
-        if (ch < 0) c.setHSL(0.56 + 0.06 * Math.min(1, -ch / 5000), 0.85, 0.5 - 0.28 * Math.min(1, -ch / 4000));
-        else {
-          // Mean longitude of the facet's corners (careful across the date line).
-          const lon0 = clon[0];
-          const lonMean = lon0 + clon.reduce((s, l) => s + (((l - lon0 + 540) % 360) - 180), 0) / 3;
-          groundColor(c, clat, ((lonMean + 540) % 360) - 180, ch, 0, steep, unixNow, ((Math.imul(i + 1, 2654435761) >>> 0) / 4294967296)); // as the season has it: a white north in January
+        // Mean longitude of the facet's corners (careful across the date line).
+        const lon0 = clon[0], own = (Math.imul(i + 1, 2654435761) >>> 0) / 4294967296;
+        const lonMean = ((lon0 + clon.reduce((s, l) => s + (((l - lon0 + 540) % 360) - 180), 0) / 3 + 540) % 360) - 180;
+        let iced = false;
+        if (ch < 0) {
+          c.setHSL(0.56 + 0.06 * Math.min(1, -ch / 5000), 0.85, 0.5 - 0.28 * Math.min(1, -ch / 4000));
+          const cm = seaCmAt(clat, lonMean, unixNow, 5); // the sea's ice in its season (1-2): whiter as it thickens, ragged at its edge
+          iced = cm > 6 + 24 * own;
+          if (iced) c.lerp(snowColor(ice, own), 0.62 + 0.3 * Math.min(1, cm / 90));
+        } else {
+          groundColor(c, clat, lonMean, ch, 0, steep, unixNow, own); // as the season has it: a white north in January
         }
-        for (let k = 0; k < 3; k++) { cols.set([c.r, c.g, c.b], (i + k) * 3); wet[i + k] = ch < 0 ? 1 : 0; }
+        for (let k = 0; k < 3; k++) { cols.set([c.r, c.g, c.b], (i + k) * 3); wet[i + k] = ch < 0 && !iced ? 1 : 0; }
       }
       geo.setAttribute("aWet", new THREE.BufferAttribute(wet, 1));
       geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));

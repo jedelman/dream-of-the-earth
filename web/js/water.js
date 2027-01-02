@@ -9,6 +9,19 @@ import { CURVE_GLSL, curveUniform } from "./curvature.js";
 import { AURORA_MIRROR_GLSL, auroraUniforms } from "./auroraglsl.js";
 import { MOON_WATER_GLSL, moonUniforms } from "./moonglsl.js";
 import { ROUGH } from "./moonlight.js";
+import { FLOES_GLSL, SEA } from "./seaice.js";
+import { BEARS_CM } from "./ice.js";
+
+// The sea's ice (1-2; seaice.js, seaicefx.js): how thick it is here, and how fast to the land, from two small textures.
+const ICE_GLSL = /* glsl */ `
+  uniform float uIceOn; uniform sampler2D uIceNear, uIceFar; uniform vec2 uIceM; // the textures' half-widths, m
+  // x: thickness (cm), y: how fast to the land
+  vec2 seaIce(vec2 p) {
+    vec2 a = abs(p);
+    vec2 s = max(a.x, a.y) < uIceM.x * 0.98 ? texture2D(uIceNear, p / uIceM.x * 0.5 + 0.5).rg : vec2(texture2D(uIceFar, p / uIceM.y * 0.5 + 0.5).r, 0.0);
+    return vec2(s.x * s.x * ${SEA.most.toFixed(1)}, s.y);
+  }
+`;
 
 export const WAVES = /* glsl */ `
   // xy: direction (unit), z: wavelength (m), w: amplitude (m). Speed follows from
@@ -45,6 +58,7 @@ const vertexShader = /* glsl */ `
   #include <logdepthbuf_pars_vertex>
   ${CURVE_GLSL}
   ${WAVES}
+  ${ICE_GLSL}
   uniform float uTime;
   varying vec3 vWorld;
   varying float vDist;
@@ -53,7 +67,8 @@ const vertexShader = /* glsl */ `
     vDist = length(w.xz - cameraPosition.xz);
     // Geometry only carries the waves its ring spacing can hold.
     float footprint = max(8.0, vDist * 0.08);
-    w.y += waves(w.xz, uTime, footprint).x;
+    float calm = uIceOn > 0.5 ? 1.0 - smoothstep(0.0, ${BEARS_CM.toFixed(1)}, seaIce(w.xz).x) : 1.0; // the ice holds the swell down
+    w.y += calm > 0.0 ? calm * waves(w.xz, uTime, footprint).x : 0.0;
     vWorld = w.xyz;
     vec4 mvPosition = viewMatrix * curveWorld(w);
     gl_Position = projectionMatrix * mvPosition;
@@ -78,16 +93,34 @@ const fragmentShader = /* glsl */ `
   varying float vDist;
   ${AURORA_MIRROR_GLSL}
   ${MOON_WATER_GLSL}
+  ${ICE_GLSL}
+  ${FLOES_GLSL}
+  uniform vec3 uIceLight; // the light on snow lying flat here
+  float iceSoft(vec2 p) { // 0..1, soft patches
+    vec2 c = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    #define IH(o) lo16(cellHash(ivec2(c) + o, 5u))
+    return mix(mix(IH(ivec2(0, 0)), IH(ivec2(1, 0)), f.x), mix(IH(ivec2(0, 1)), IH(ivec2(1, 1)), f.x), f.y);
+  }
   void main() {
     #include <logdepthbuf_fragment>
     float footprint = length(fwidth(vWorld.xz));
-    vec3 hw = waves(vWorld.xz, uTime, footprint);
+    vec2 ice = uIceOn > 0.5 ? seaIce(vWorld.xz) : vec2(0.0);
+    float calm = 1.0 - smoothstep(0.0, ${BEARS_CM.toFixed(1)}, ice.x);
+    uint floeId = 0u;
+    vec4 pack = ice.x > 0.0 ? packAt(iceQ(vWorld.xz), ice.x, ice.y, footprint, floeId) : vec4(0.0);
+    float iced = pack.x * smoothstep(0.0, 4.0, ice.x);
+    vec3 hw = waves(vWorld.xz, uTime, footprint) * (0.06 + 0.94 * calm);
     vec3 n = normalize(vec3(-hw.y, 1.0, -hw.z));
     vec3 v = normalize(cameraPosition - vWorld);
     if (!gl_FrontFacing) {
       // From below: a bright, rippling ceiling, still fogged by the murk.
       float lit = 0.5 + 0.5 * n.y;
-      gl_FragColor = vec4(mix(uDeep, uShallow * 1.4, lit * 0.6), 0.95);
+      vec3 under = mix(uDeep, uShallow * 1.4, lit * 0.6);
+      // Under the ice: a blue ceiling, darker the thicker it is, and the leads are cracks of light in it.
+      float patchy = mix(0.5, step(0.45, iceSoft(iceQ(vWorld.xz) / vec2(31.0, 17.0))), 1.0 - smoothstep(3.0, 20.0, footprint));
+      float through = (0.28 + 0.6 * exp(-ice.x / 60.0)) * (0.7 + 0.35 * patchy + 0.25 * hi16(floeId));
+      under = mix(under * mix(1.25, 1.0, calm), mix(vec3(0.03, 0.16, 0.34), vec3(0.2, 0.72, 0.86), through) * (0.2 + 0.8 * uDay), iced);
+      gl_FragColor = vec4(under, 0.95);
       #include <fog_fragment>
       return;
     }
@@ -110,7 +143,23 @@ const fragmentShader = /* glsl */ `
     col += auroraMirror(n, v, fres);
     // The Moon's road (12-22): glitter where the swell and its ripples lean to mirror it at you.
     col += moonGlade(vWorld.xz, normalize(v + vec3(n.x, 0.0, n.z) * 0.5), ${ROUGH.sea.toFixed(3)}, vDist);
-    gl_FragColor = vec4(col, uOpacity);
+    if (iced > 0.0) {
+      // Ice: grey and clear while it's new, then under snow, which the wind lays in long low drifts; each floe a shade of
+      // its own, blue at its edge where it meets a lead, and a ridge lit on the side toward the light.
+      float snowy = smoothstep(14.0, 34.0, ice.x), near = 1.0 - smoothstep(3.0, 30.0, footprint);
+      vec2 q = iceQ(vWorld.xz);
+      float lie = 0.5 * iceSoft(q / vec2(46.0, 15.0)) + 0.5 * iceSoft(q.yx / vec2(13.0, 31.0) + 9.0);
+      float own = mix(hi16(floeId), 0.5, smoothstep(90.0, 300.0, footprint));
+      vec3 clear = mix(vec3(0.16, 0.33, 0.45), vec3(0.5, 0.78, 0.92), smoothstep(4.0, 30.0, ice.x));
+      vec3 snow = mix(vec3(0.74, 0.88, 1.06), vec3(1.0, 0.99, 1.0), 0.35 + 0.35 * own + 0.3 * mix(0.5, step(0.46, lie), near));
+      vec3 top = mix(clear, snow, snowy * mix(0.9, step(0.26, lie), near));
+      float toLight = dot(pack.zw, normalize(uSunDir.xz + vec2(1e-4)));
+      top *= 1.0 + pack.y * (0.1 + 0.3 * toLight) * snowy;
+      vec3 lit = pow(top * uIceLight, vec3(1.0 / 2.2)); // the sea's colours here are the screen's own, so the light's are turned into those
+      lit = mix(lit, uSky * (0.2 + 0.8 * uDay), (1.0 - snowy) * clamp(fres, 0.0, 0.5)); // clear ice still holds some sky
+      col = mix(col, lit, iced);
+    }
+    gl_FragColor = vec4(col, mix(uOpacity, 1.0, iced));
     #include <fog_fragment>
   }`;
 
@@ -152,9 +201,11 @@ export function buildSea() {
       uShallow: { value: new THREE.Color(0x3fd6ff) },
       uDay: { value: 1 },
       uOpacity: { value: 0.82 },
+      uIceOn: { value: 0 }, uIceM: { value: new THREE.Vector2(1, 1) }, uIceGrid: { value: new THREE.Vector3(1, 0, 0) }, uIceLight: { value: new THREE.Color(1, 1, 1) },
     },
   ]);
   uniforms.uCurve = curveUniform; // shared, not cloned
+  uniforms.uIceNear = { value: null }; uniforms.uIceFar = { value: null }; uniforms.uIceBase = { value: [0, 0] };
   uniforms.uAur = auroraUniforms.uAur; uniforms.uAurK = auroraUniforms.uAurK;
   uniforms.uMoonDir = moonUniforms.uMoonDir; uniforms.uMoonK = moonUniforms.uMoonK;
   const mat = new THREE.ShaderMaterial({
@@ -173,6 +224,17 @@ export function buildSea() {
       uniforms.uDay.value = day;
       uniforms.uSky.value.copy(sky);
     },
+    /** The ice on it: seaicefx.js's (or null, for none). */
+    setIce(ice) {
+      uniforms.uIceOn.value = ice ? 1 : 0;
+      uniforms.uIceNear.value = ice?.textures.near ?? null; uniforms.uIceFar.value = ice?.textures.far ?? null;
+      if (!ice) return;
+      uniforms.uIceM.value.set(ice.textures.nearM, ice.textures.farM);
+      uniforms.uIceGrid.value.set(ice.grid.kx, ...ice.grid.rem);
+      uniforms.uIceBase.value = ice.grid.base;
+    },
+    /** The light falling on snow lying flat (r, g, b). */
+    iceLight: uniforms.uIceLight.value,
     set underwater(on) { uniforms.uOpacity.value = on ? 0.95 : 0.82; },
   };
 }

@@ -47,6 +47,8 @@ moment with good light.
 spring and turn in autumn. Savannas go green with the rains and straw without them, and Mediterranean hills are green in
 winter and gold in summer.
 In the cold, lakes and rivers freeze: walk out onto one, run and let go to slide, and knock on the ice (E) to hear it answer.
+The sea freezes too, where it's cold enough: walk out from the shore, hop from floe to floe, or slip into a gap between them and swim under
+the ice. From orbit the white spreads and shrinks with the real season.
 
 And it snows, under thick cloud wherever it's cold enough: the hills go, and it settles on you if you keep still. Now and then
 a flake lands on your creature's nose, big enough to see its shape, and the log tells you how cold it was where it grew.
